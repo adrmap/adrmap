@@ -5,8 +5,8 @@ it keeps your decisions as Markdown files in the repository and publishes them a
 It is a single binary written in Rust, with every web asset embedded, and an actively maintained
 alternative to [log4brains](https://github.com/thomvaill/log4brains).
 
-> **Status:** early development. `init`, `build`, `preview`, `new` and validation work; search
-> is coming (see the [PRD](docs/prd/adrmap.md)).
+> **Status:** early development. `init`, `build`, `preview`, `new`, validation and search work
+> (see the [PRD](docs/prd/adrmap.md) for what is next).
 
 ## Installation
 
@@ -120,6 +120,20 @@ Clicking a link loads the ADR in place, without a full page reload. The address 
 page, so links can be shared and refreshed, and the site works with JavaScript off and when opened
 from `file://`. In those cases links are ordinary page loads. On narrow screens the timeline folds
 away behind a **Menu** button.
+
+### Search
+
+The search box on top of the timeline finds ADRs by title and full text, right in the browser:
+no server is needed, so it works from `file://` and on GitHub Pages too. Press <kbd>/</kbd> to jump
+to it. As you type, the timeline narrows to the matching ADRs, best match first; a match in the title
+ranks above a match in the body, and the matched words of the title are highlighted. The search
+forgives typos (`postgrs` finds "Use Postgres") and matches word prefixes (`postg`). <kbd>Enter</kbd>
+opens the first result, <kbd>Esc</kbd> clears the search and brings the whole timeline back.
+
+`build` writes the index to `search-index.js` (title, status, date, tags, deciders and the body as
+plain text of every ADR); `preview` regenerates it on every change. The search engine is
+[MiniSearch](https://github.com/lucaong/minisearch) (MIT, see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)),
+embedded in the binary like every other asset.
 
 ### Publishing on GitHub Pages
 
@@ -237,7 +251,7 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
 
-The HTML templates live in `templates/`, the stylesheet, the site script (`app.js`) and the preview reload script in `assets/`; all are compiled into the binary.
+The HTML templates live in `templates/`, the stylesheet, the site script (`app.js`), the preview reload script and the vendored search engine (`assets/vendor/`) in `assets/`; all are compiled into the binary.
 Releasing is described in [CONTRIBUTING.md](CONTRIBUTING.md#release).
 
 ## License
