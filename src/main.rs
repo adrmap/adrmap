@@ -1,0 +1,46 @@
+mod adr;
+mod commands;
+mod config;
+mod repo;
+mod site;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+/// Create, manage and publish Architecture Decision Records.
+#[derive(Debug, Parser)]
+#[command(name = "adrmap", version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Set up adrmap in the current directory: adrmap.toml, docs/adr/ and a first ADR
+    Init,
+    /// Build the static website from the ADRs
+    Build {
+        /// Output directory [default: build.out_dir from adrmap.toml, .adrmap/out]
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let root = Path::new(".");
+    let result = match cli.command {
+        Command::Init => commands::init::run(root),
+        Command::Build { out } => commands::build::run(root, out),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
