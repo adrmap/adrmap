@@ -9,9 +9,17 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+/// `adrmap --version`: the crate version and the git commit it was built from.
+const VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION"),
+    " (",
+    env!("ADRMAP_GIT_HASH"),
+    ")"
+);
+
 /// Create, manage and publish Architecture Decision Records.
 #[derive(Debug, Parser)]
-#[command(name = "adrmap", version, about)]
+#[command(name = "adrmap", version = VERSION, about)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
