@@ -213,9 +213,29 @@ forgives typos (`postgrs` finds "Use Postgres") and matches word prefixes (`post
 opens the first result, <kbd>Esc</kbd> clears the search and brings the whole timeline back.
 
 `build` writes the index to `search-index.js` (title, status, date, tags, deciders and the body as
-plain text of every ADR); `preview` regenerates it on every change. The search engine is
+plain text of every ADR, and the values the filters offer); `preview` regenerates it on every change. The search engine is
 [MiniSearch](https://github.com/lucaong/minisearch) (MIT, see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)),
 embedded in the binary like every other asset.
+
+### Filters
+
+Under the search box, **Filters** opens a panel that narrows the timeline by status, tags, deciders
+and a date range (both ends included). The values come from the ADRs, with the number of ADRs for
+each. Values of one kind are alternatives (`accepted` or `proposed`), different kinds must all match
+(`accepted` and tagged `db`), and the search only finds ADRs inside the filtered set. The active
+filters show as chips under the panel: remove them one by one, or all at once with
+**Clear filters**.
+
+The filters live in the URL, so a filtered view can be bookmarked and shared, survives a refresh and
+stays as you move between ADRs:
+
+```text
+https://example.org/adrs/?status=accepted&tag=db
+https://example.org/adrs/?decider=Alice&from=2026-11-01&to=2026-11-30
+```
+
+Repeat a parameter for more values (`?tag=db&tag=infra`). On an ADR page the tags and deciders are
+links to the timeline filtered by them. Without JavaScript the panel is not shown.
 
 ### Publishing on GitHub Pages
 
@@ -368,6 +388,7 @@ out_dir = ".adrmap/out" # where `adrmap build` writes the site
 cargo test                                   # unit and integration tests
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
+node --test tests/js/*.test.js               # the site's filter functions (assets/filter.js)
 ```
 
 The HTML templates live in `templates/`, the stylesheet, the site script (`app.js`), the preview reload script and the vendored search engine (`assets/vendor/`) in `assets/`; all are compiled into the binary.

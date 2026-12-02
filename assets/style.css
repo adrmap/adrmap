@@ -134,6 +134,50 @@ a:hover { text-decoration: underline; }
 .sidebar.searching .timeline-group, .sidebar.searching > .empty { display: none; }
 .timeline-title mark { background: var(--mark-bg); color: inherit; border-radius: 0.125rem; }
 
+/* The filter panel under the search box (shown by app.js): checkboxes per status, tag and decider,
+   a date range, and the active filters as removable chips. */
+.filters { margin: 0 0 1rem; padding: 0 0.25rem; }
+.filter-panel > summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+.filter-fields { max-height: 50vh; overflow-y: auto; margin-top: 0.25rem; }
+.filter-group { margin: 0.5rem 0 0; padding: 0; border: 0; }
+.filter-group legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.filter-option { display: flex; gap: 0.375rem; align-items: center; font-size: 0.875rem; cursor: pointer; }
+.filter-value { flex: 1; overflow-wrap: anywhere; }
+.filter-count { color: var(--muted); font-size: 0.8rem; }
+.filter-date { display: flex; gap: 0.375rem; align-items: center; justify-content: space-between; font-size: 0.875rem; }
+.filter-date + .filter-date { margin-top: 0.25rem; }
+.filter-date input {
+  padding: 0.125rem 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+.filter-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.5rem; }
+.filter-chip, .filter-clear {
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.filter-chip:hover, .filter-clear:hover { border-color: var(--accent); }
+.filter-chip-x { margin-left: 0.25rem; color: var(--muted); }
+.filter-clear { color: var(--accent); }
+.filter-empty { margin: 0.75rem 0.25rem 0; }
+.filter-empty .empty { margin: 0 0 0.375rem; }
+
 main {
   width: 100%;
   max-width: 52rem;

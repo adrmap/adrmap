@@ -4,15 +4,18 @@
 //! `<script>` tag, because `fetch` does not work from `file://`. `assets/app.js` feeds it to the
 //! vendored MiniSearch. Every ADR carries its metadata too, so filters can work from the same index.
 
+use std::collections::BTreeMap;
+
 use pulldown_cmark::{Event, Parser, TagEnd};
 use serde_json::{json, Value};
 
 use crate::adr::Adr;
 
-/// The search index: `{"adrs": [{id, title, status, date, tags, deciders, text}, ...]}`, in the
-/// order of `adrs`. `text` is the body as plain text, without Markdown.
+/// The search index: `{"adrs": [{id, title, status, date, tags, deciders, text}, ...], "facets": ...}`,
+/// `adrs` in the order of `adrs`. `text` is the body as plain text, without Markdown. `facets` are
+/// the values the filters offer, see [`facets`].
 pub fn build_index(adrs: &[Adr]) -> Value {
-    let adrs: Vec<Value> = adrs
+    let entries: Vec<Value> = adrs
         .iter()
         .map(|adr| {
             json!({
@@ -26,7 +29,30 @@ pub fn build_index(adrs: &[Adr]) -> Value {
             })
         })
         .collect();
-    json!({ "adrs": adrs })
+    json!({ "adrs": entries, "facets": facets(adrs) })
+}
+
+/// The number of ADRs per status, tag and decider:
+/// `{"status": {"accepted": 2}, "tags": {"db": 3}, "deciders": {"Alice": 1}}`, keys sorted.
+/// An ADR listing a tag twice counts once.
+pub fn facets(adrs: &[Adr]) -> Value {
+    let mut status: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut tags: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut deciders: BTreeMap<&str, usize> = BTreeMap::new();
+    for adr in adrs {
+        *status.entry(adr.status.as_str()).or_default() += 1;
+        count_distinct(&mut tags, &adr.tags);
+        count_distinct(&mut deciders, &adr.deciders);
+    }
+    json!({ "status": status, "tags": tags, "deciders": deciders })
+}
+
+fn count_distinct<'a>(counts: &mut BTreeMap<&'a str, usize>, values: &'a [String]) {
+    for (i, value) in values.iter().enumerate() {
+        if !values[..i].contains(value) {
+            *counts.entry(value.as_str()).or_default() += 1;
+        }
+    }
 }
 
 /// The index as a script: `window.ADRMAP_INDEX = {...};`.
@@ -73,10 +99,40 @@ mod tests {
     use super::*;
 
     fn adr(id: &str, body: &str) -> Adr {
+        adr_with(id, "accepted", "[db, infra]", "[Alice]", body)
+    }
+
+    fn adr_with(id: &str, status: &str, tags: &str, deciders: &str, body: &str) -> Adr {
         let src = format!(
-            "---\ntitle: Title of {id}\nstatus: accepted\ndate: 2026-12-01\ntags: [db, infra]\ndeciders: [Alice]\n---\n{body}"
+            "---\ntitle: Title of {id}\nstatus: {status}\ndate: 2026-12-01\ntags: {tags}\ndeciders: {deciders}\n---\n{body}"
         );
         Adr::parse(Path::new(&format!("docs/adr/{id}.md")), &src).unwrap()
+    }
+
+    #[test]
+    fn facets_count_adrs_per_status_tag_and_decider() {
+        let adrs = [
+            adr_with("a", "accepted", "[db, infra]", "[Alice, Bob]", ""),
+            adr_with("b", "proposed", "[db, db]", "[Bob]", ""),
+            adr_with("c", "accepted", "[]", "[]", ""),
+        ];
+        assert_eq!(
+            facets(&adrs),
+            json!({
+                "status": {"accepted": 2, "proposed": 1},
+                "tags": {"db": 2, "infra": 1},
+                "deciders": {"Alice": 1, "Bob": 2},
+            })
+        );
+        assert_eq!(build_index(&adrs)["facets"], facets(&adrs));
+    }
+
+    #[test]
+    fn facets_of_no_adrs_are_empty() {
+        assert_eq!(
+            facets(&[]),
+            json!({"status": {}, "tags": {}, "deciders": {}})
+        );
     }
 
     #[test]

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ project_name }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ root }}assets/style.css">
+  <script src="{{ root }}assets/filter.js"></script>
   <script src="{{ root }}assets/app.js"></script>
   <script src="{{ root }}assets/vendor/minisearch.js" defer></script>
   <script src="{{ root }}search-index.js" defer></script>
@@ -34,6 +35,17 @@
         <input id="search" class="search-input" type="search" placeholder="Search ADRs (press /)" aria-label="Search ADRs" aria-controls="search-results" autocomplete="off" spellcheck="false">
         <ol id="search-results" class="timeline search-results" hidden></ol>
         <p class="search-empty empty" role="status" hidden></p>
+      </div>
+      <div class="filters" hidden>
+        <details class="filter-panel">
+          <summary>Filters</summary>
+          <div class="filter-fields"></div>
+        </details>
+        <div class="filter-chips" aria-label="Active filters" hidden></div>
+        <div class="filter-empty" role="status" hidden>
+          <p class="empty">No ADRs match the filters</p>
+          <button class="filter-clear" type="button">Clear filters</button>
+        </div>
       </div>
 {% for group in groups %}
       <section class="timeline-group">
