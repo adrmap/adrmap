@@ -1,0 +1,25 @@
+[package]
+name = "adrmap"
+version = "0.1.0"
+edition = "2021"
+description = "Architecture Decision Records: create, manage and publish them as a static website"
+license = "Apache-2.0"
+repository = "https://github.com/adrmap/adrmap"
+readme = "README.md"
+keywords = ["adr", "architecture", "documentation", "cli"]
+categories = ["command-line-utilities"]
+
+[dependencies]
+anyhow = "1.0.105"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde"] }
+clap = { version = "4.6.10", features = ["derive"] }
+minijinja = { version = "3.1.0", features = ["serde"] }
+pulldown-cmark = "0.13.6"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_yaml_ng = "0.10.0"
+toml = "1.2.3"
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+predicates = "3.1.4"
+tempfile = "3.27.0"

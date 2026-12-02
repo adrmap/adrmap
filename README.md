@@ -1,0 +1,82 @@
+# adrmap
+
+`adrmap` is a command-line tool for [Architecture Decision Records](https://adr.github.io/) (ADRs):
+it keeps your decisions as Markdown files in the repository and publishes them as a static website.
+It is a single binary written in Rust, with every web asset embedded, and an actively maintained
+alternative to [log4brains](https://github.com/thomvaill/log4brains).
+
+> **Status:** early development. `init` and `build` work; `new`, `preview`, search,
+> validation and release binaries are coming (see the [PRD](docs/prd/adrmap.md)).
+
+## Installation
+
+From source, with a [Rust toolchain](https://rustup.rs/):
+
+```sh
+git clone https://github.com/adrmap/adrmap
+cd adrmap
+cargo install --path .
+```
+
+## Quick start
+
+In the root of your repository:
+
+```sh
+adrmap init     # creates adrmap.toml, docs/adr/ and a first ADR
+adrmap build    # renders the website into .adrmap/out/
+open .adrmap/out/index.html
+```
+
+`adrmap build --out <dir>` writes the website somewhere else. The generated site uses relative links
+only, so it works straight from the file system and from any sub-path (e.g. GitHub Pages).
+
+## ADR format
+
+Each ADR is a Markdown file named `YYYYMMDD-short-title.md` in an ADR directory (default `docs/adr/`).
+Its id is the file name without `.md`. It starts with a YAML frontmatter:
+
+```markdown
+---
+title: Use Postgres
+status: accepted          # draft | proposed | accepted | rejected | deprecated | superseded
+date: 2026-12-01
+tags: [db]                # optional
+deciders: [Alice, Bob]    # optional
+supersedes: [20261101-use-mysql]  # optional, ids of older ADRs
+---
+
+## Context and Problem Statement
+...
+```
+
+`README.md` and `template.md` in an ADR directory are not treated as ADRs.
+
+## Configuration
+
+`adrmap.toml` in the repository root; every key is optional:
+
+```toml
+[project]
+name = "my-project"     # site title, defaults to the directory name
+
+[adr]
+dirs = ["docs/adr"]     # ADR directories, relative to the repository root
+
+[build]
+out_dir = ".adrmap/out" # where `adrmap build` writes the site
+```
+
+## Development
+
+```sh
+cargo test                                   # unit and integration tests
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+```
+
+The HTML templates live in `templates/`, the stylesheet in `assets/`; both are compiled into the binary.
+
+## License
+
+[Apache-2.0](LICENSE)

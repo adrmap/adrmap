@@ -1,0 +1,19 @@
+{% extends "layout.html" %}
+{% block content %}
+    <h1>Decisions</h1>
+{% if adrs %}
+    <ol class="adr-list">
+{% for adr in adrs %}
+      <li class="adr-item">
+        <a class="adr-link" href="adr/{{ adr.id }}/index.html">{{ adr.title }}</a>
+        <span class="adr-meta">
+          <time datetime="{{ adr.date }}">{{ adr.date }}</time>
+          <span class="status status-{{ adr.status }}">{{ adr.status }}</span>
+        </span>
+      </li>
+{% endfor %}
+    </ol>
+{% else %}
+    <p class="empty">No ADRs yet.</p>
+{% endif %}
+{% endblock %}

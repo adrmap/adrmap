@@ -1,0 +1,29 @@
+{% extends "layout.html" %}
+{% block title %}{{ adr.title }} – {{ project_name }}{% endblock %}
+{% block content %}
+    <p class="back"><a href="{{ root }}index.html">&larr; All decisions</a></p>
+    <article class="adr">
+      <h1>{{ adr.title }}</h1>
+      <dl class="adr-metadata">
+        <dt>Status</dt>
+        <dd><span class="status status-{{ adr.status }}">{{ adr.status }}</span></dd>
+        <dt>Date</dt>
+        <dd><time datetime="{{ adr.date }}">{{ adr.date }}</time></dd>
+{% if adr.deciders %}
+        <dt>Deciders</dt>
+        <dd>{{ adr.deciders | join(", ") }}</dd>
+{% endif %}
+{% if adr.tags %}
+        <dt>Tags</dt>
+        <dd>{% for tag in adr.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</dd>
+{% endif %}
+{% if adr.supersedes %}
+        <dt>Supersedes</dt>
+        <dd>{% for id in adr.supersedes %}{% if id in ids %}<a href="../{{ id }}/index.html">{{ id }}</a>{% else %}{{ id }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+{% endif %}
+      </dl>
+      <div class="adr-body">
+{{ body_html | safe }}
+      </div>
+    </article>
+{% endblock %}
