@@ -3,6 +3,7 @@ mod commands;
 mod config;
 mod repo;
 mod site;
+mod slug;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -36,6 +37,8 @@ enum Command {
         #[arg(long)]
         open: bool,
     },
+    /// Create a new ADR and print its path
+    New(commands::new::NewArgs),
 }
 
 fn main() -> ExitCode {
@@ -45,6 +48,7 @@ fn main() -> ExitCode {
         Command::Init => commands::init::run(root),
         Command::Build { out } => commands::build::run(root, out),
         Command::Preview { port, open } => commands::preview::run(root, port, open),
+        Command::New(args) => commands::new::run(root, args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

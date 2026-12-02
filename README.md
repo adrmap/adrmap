@@ -5,7 +5,7 @@ it keeps your decisions as Markdown files in the repository and publishes them a
 It is a single binary written in Rust, with every web asset embedded, and an actively maintained
 alternative to [log4brains](https://github.com/thomvaill/log4brains).
 
-> **Status:** early development. `init`, `build` and `preview` work; `new`, search,
+> **Status:** early development. `init`, `build`, `preview` and `new` work; search,
 > validation and release binaries are coming (see the [PRD](docs/prd/adrmap.md)).
 
 ## Installation
@@ -43,6 +43,24 @@ adrmap preview --port 8080
 `adrmap.toml`. When you save a change, the site is re-rendered and open pages reload themselves
 within about a second. If an ADR cannot be parsed, the error is printed and the last good version
 stays online. Stop it with Ctrl+C. The reload script is only added in preview, never by `build`.
+
+## Creating an ADR
+
+```sh
+adrmap new "Use Postgres" --status proposed --tags db
+# docs/adr/20261201-use-postgres.md
+```
+
+`adrmap new` writes a new ADR from the built-in [MADR](https://adr.github.io/madr/)-style template
+and prints only its path, so it is easy to script (e.g. `$EDITOR "$(adrmap new "Use Postgres")"`).
+
+- The file name is today's date plus a slug of the title: lowercase ASCII, accents transliterated,
+  punctuation removed (`"Használjunk Postgrest"` → `20261201-hasznaljunk-postgrest.md`).
+  An existing file is never overwritten: a second ADR with the same name gets `-2`, then `-3`, ...
+- `--status <status>`: one of `draft` (default), `proposed`, `accepted`, `rejected`, `deprecated`, `superseded`.
+- `--tags a,b` and `--deciders "Alice,Bob Smith"`: comma-separated lists.
+- `--date YYYY-MM-DD`: the decision date, default today.
+- `--dir <dir>`: the ADR directory, default the first of `adr.dirs` in `adrmap.toml`.
 
 ## ADR format
 

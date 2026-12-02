@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::NaiveDate;
@@ -20,6 +21,15 @@ pub enum Status {
 }
 
 impl Status {
+    pub const ALL: [Status; 6] = [
+        Status::Draft,
+        Status::Proposed,
+        Status::Accepted,
+        Status::Rejected,
+        Status::Deprecated,
+        Status::Superseded,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Status::Draft => "draft",
@@ -35,6 +45,20 @@ impl Status {
 impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Status {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Status> {
+        Status::ALL
+            .into_iter()
+            .find(|status| status.as_str() == s)
+            .ok_or_else(|| {
+                let allowed: Vec<&str> = Status::ALL.iter().map(|s| s.as_str()).collect();
+                anyhow!("unknown status `{s}`, allowed: {}", allowed.join(", "))
+            })
     }
 }
 
@@ -99,6 +123,64 @@ impl Adr {
             body: body.trim_start_matches(['\r', '\n']).to_string(),
         })
     }
+
+    /// The file content: the YAML frontmatter, an empty line, then the body.
+    /// [`Adr::parse`] reads it back to the same ADR.
+    pub fn to_markdown(&self) -> String {
+        let mut out = String::from("---\n");
+        out.push_str(&format!("title: {}\n", yaml_scalar(&self.title)));
+        out.push_str(&format!("status: {}\n", self.status));
+        out.push_str(&format!("date: {}\n", self.date.format("%Y-%m-%d")));
+        for (key, values) in [
+            ("tags", &self.tags),
+            ("deciders", &self.deciders),
+            ("supersedes", &self.supersedes),
+        ] {
+            let items: Vec<String> = values.iter().map(|v| yaml_flow_scalar(v)).collect();
+            out.push_str(&format!("{key}: [{}]\n", items.join(", ")));
+        }
+        out.push_str("---\n\n");
+        out.push_str(&self.body);
+        out
+    }
+}
+
+/// A string as a YAML scalar on one line: plain when that is safe, otherwise double-quoted.
+fn yaml_scalar(s: &str) -> String {
+    let plain = serde_yaml_ng::to_string(s).unwrap_or_default();
+    let plain = plain.strip_suffix('\n').unwrap_or(&plain);
+    if plain.contains('\n') {
+        double_quoted(s)
+    } else {
+        plain.to_string()
+    }
+}
+
+/// Like [`yaml_scalar`], but also safe inside a flow sequence (`[a, b]`).
+fn yaml_flow_scalar(s: &str) -> String {
+    let scalar = yaml_scalar(s);
+    if scalar.contains([',', '[', ']', '{', '}', '#']) && !scalar.starts_with(['"', '\'']) {
+        double_quoted(s)
+    } else {
+        scalar
+    }
+}
+
+fn double_quoted(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// Splits `---\n<yaml>---\n<body>` into the YAML and the body. Handles CRLF and a BOM.
@@ -203,5 +285,80 @@ mod tests {
     #[test]
     fn invalid_date_is_an_error() {
         assert!(parse("---\ntitle: X\nstatus: draft\ndate: 2026-13-01\n---\n").is_err());
+    }
+
+    #[test]
+    fn status_from_str() {
+        for status in Status::ALL {
+            assert_eq!(status.as_str().parse::<Status>().unwrap(), status);
+        }
+        let err = "foo".parse::<Status>().unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "unknown status `foo`, allowed: draft, proposed, accepted, rejected, deprecated, superseded"
+        );
+    }
+
+    fn sample(title: &str, tags: &[&str]) -> Adr {
+        Adr {
+            id: "20261201-use-postgres".to_string(),
+            path: PathBuf::from("docs/adr/20261201-use-postgres.md"),
+            title: title.to_string(),
+            status: Status::Proposed,
+            date: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+            deciders: vec!["Alice".to_string(), "Bob Smith".to_string()],
+            supersedes: vec![],
+            body: "## Context\n\nWe need a database.\n".to_string(),
+        }
+    }
+
+    fn assert_round_trips(adr: &Adr) {
+        let md = adr.to_markdown();
+        let back = parse(&md).unwrap_or_else(|e| panic!("{e:#}\n{md}"));
+        assert_eq!(back.title, adr.title, "{md}");
+        assert_eq!(back.status, adr.status);
+        assert_eq!(back.date, adr.date);
+        assert_eq!(back.tags, adr.tags, "{md}");
+        assert_eq!(back.deciders, adr.deciders, "{md}");
+        assert_eq!(back.supersedes, adr.supersedes);
+        assert_eq!(back.body, adr.body);
+    }
+
+    #[test]
+    fn to_markdown_writes_readable_frontmatter() {
+        let md = sample("Use Postgres", &["db"]).to_markdown();
+        assert_eq!(
+            md,
+            "---\n\
+             title: Use Postgres\n\
+             status: proposed\n\
+             date: 2026-12-01\n\
+             tags: [db]\n\
+             deciders: [Alice, Bob Smith]\n\
+             supersedes: []\n\
+             ---\n\
+             \n\
+             ## Context\n\
+             \n\
+             We need a database.\n"
+        );
+    }
+
+    #[test]
+    fn to_markdown_round_trips() {
+        assert_round_trips(&sample("Use Postgres", &["db", "storage"]));
+        assert_round_trips(&sample("Használjunk Postgrest", &["adatbázis"]));
+        assert_round_trips(&sample(
+            "Postgres: yes, or \"no\"? #maybe",
+            &[
+                "a, b", "[x]", "{y}", "#z", "true", "123", "null", "- dash", "it's",
+            ],
+        ));
+        assert_round_trips(&sample(
+            "2026-12-01",
+            &["yes", "~", "'quoted'", "back\\slash"],
+        ));
+        assert_round_trips(&sample("Line\nbreak", &["tab\there"]));
     }
 }
