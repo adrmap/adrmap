@@ -9,8 +9,8 @@ use crate::adr::Adr;
 use crate::config::Config;
 use crate::validate::{display_path, validate, Diagnostic};
 
-/// Markdown files in an ADR directory that are not ADRs.
-const IGNORED_FILES: &[&str] = &["readme.md", "template.md"];
+/// Markdown files in an ADR directory that are not ADRs (index.md: the log4brains home page).
+const IGNORED_FILES: &[&str] = &["readme.md", "template.md", "index.md"];
 
 #[derive(Debug)]
 pub struct Project {
@@ -173,7 +173,7 @@ pub fn relative<'a>(root: &Path, path: &'a Path) -> &'a Path {
     path.strip_prefix(root).unwrap_or(path)
 }
 
-/// The `*.md` files of an ADR directory, sorted, without README.md and template.md.
+/// The `*.md` files of an ADR directory, sorted, without README.md, template.md and index.md.
 fn adr_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = std::fs::read_dir(dir)
         .with_context(|| format!("cannot read ADR directory {}", dir.display()))?;
