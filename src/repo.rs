@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 
 use crate::adr::Adr;
 use crate::config::Config;
-use crate::validate::{validate, Diagnostic};
+use crate::validate::{display_path, validate, Diagnostic};
 
 /// Markdown files in an ADR directory that are not ADRs.
 const IGNORED_FILES: &[&str] = &["readme.md", "template.md"];
@@ -68,7 +68,7 @@ impl Project {
                         format!(
                             "duplicate ADR id `{}`, also used by {}",
                             adr.id,
-                            relative(root, other).display()
+                            display_path(relative(root, other))
                         ),
                     ));
                     continue;

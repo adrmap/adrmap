@@ -51,7 +51,7 @@ impl Diagnostic {
 /// `path:line: message` for errors, `path: warning: message` for warnings.
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.path.display())?;
+        write!(f, "{}", display_path(&self.path))?;
         if let Some(line) = self.line {
             write!(f, ":{line}")?;
         }
@@ -59,6 +59,17 @@ impl fmt::Display for Diagnostic {
             f.write_str(": warning")?;
         }
         write!(f, ": {}", self.message)
+    }
+}
+
+/// A path with `/` separators on every platform, so messages read the same
+/// everywhere: `docs/adr/x.md`, not `docs\adr\x.md` on Windows.
+pub fn display_path(path: &Path) -> String {
+    let shown = path.display().to_string();
+    if cfg!(windows) {
+        shown.replace('\\', "/")
+    } else {
+        shown
     }
 }
 
