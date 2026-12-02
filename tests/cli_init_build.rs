@@ -124,6 +124,7 @@ fn build_renders_index_and_adr_pages() {
     for html in [&index, &page] {
         assert!(!html.contains("http://"), "external http reference");
         assert!(!html.contains("<script"), "no scripts expected");
+        assert!(!html.contains("__adrmap/events"), "preview reload script");
         assert!(!html.contains("cdn"), "CDN reference");
     }
 }
