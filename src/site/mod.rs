@@ -4,12 +4,15 @@
 //! show exactly the same pages. Layout:
 //!
 //! ```text
-//! index.html               list of ADRs, newest first
+//! index.html               overview: ADR count by status, latest decision
 //! adr/<id>/index.html      one page per ADR
 //! assets/style.css
+//! assets/app.js            client-side navigation and the mobile menu
 //! ```
 //!
-//! Every link is relative, so the site works from `file://` and from any sub-path.
+//! Every page carries the sidebar timeline (ADRs by month, newest first), rendered at build time,
+//! so the site works without JavaScript. Every link is relative, so the site works from `file://`
+//! and from any sub-path.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,13 +21,60 @@ use anyhow::{Context, Result};
 use minijinja::value::{Serde, Value};
 use minijinja::{context, Environment};
 use pulldown_cmark::{html, Options, Parser};
+use serde::Serialize;
 
+use crate::adr::{Adr, Status};
 use crate::repo::Project;
 
 const LAYOUT: &str = include_str!("../../templates/layout.html");
 const INDEX: &str = include_str!("../../templates/index.html");
 const ADR: &str = include_str!("../../templates/adr.html");
 const STYLE: &str = include_str!("../../assets/style.css");
+const APP_JS: &str = include_str!("../../assets/app.js");
+
+/// Every status, in lifecycle order (the order of the overview on the home page).
+const STATUSES: [Status; 6] = [
+    Status::Draft,
+    Status::Proposed,
+    Status::Accepted,
+    Status::Rejected,
+    Status::Deprecated,
+    Status::Superseded,
+];
+
+/// The ADRs of one month in the sidebar timeline.
+#[derive(Debug, Serialize)]
+pub struct MonthGroup<'a> {
+    /// E.g. `2026 December`.
+    pub label: String,
+    /// Newest first.
+    pub adrs: Vec<&'a Adr>,
+}
+
+/// Groups ADRs by month, newest month first; inside a month newest first (ties by id, descending,
+/// like [`Project::load`]).
+pub fn group_by_month(adrs: &[Adr]) -> Vec<MonthGroup<'_>> {
+    let mut sorted: Vec<&Adr> = adrs.iter().collect();
+    sorted.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.id.cmp(&a.id)));
+    let mut groups: Vec<MonthGroup> = Vec::new();
+    for adr in sorted {
+        let label = adr.date.format("%Y %B").to_string();
+        match groups.last_mut() {
+            Some(group) if group.label == label => group.adrs.push(adr),
+            _ => groups.push(MonthGroup {
+                label,
+                adrs: vec![adr],
+            }),
+        }
+    }
+    groups
+}
+
+#[derive(Debug, Serialize)]
+struct StatusCount {
+    status: Status,
+    count: usize,
+}
 
 /// The rendered website: file contents by path relative to the site root.
 #[derive(Debug, Default)]
@@ -57,14 +107,27 @@ pub fn render(project: &Project) -> Result<Site> {
     let env = environment()?;
     let ids: Vec<&str> = project.adrs.iter().map(|a| a.id.as_str()).collect();
     let name = &project.config.project.name;
+    // Serialized once: every page shares the same sidebar data.
+    let groups = Value::from(Serde(group_by_month(&project.adrs)));
     let mut site = Site::default();
 
     site.add("assets/style.css", STYLE);
+    site.add("assets/app.js", APP_JS);
 
+    let status_counts: Vec<StatusCount> = STATUSES
+        .iter()
+        .map(|&status| StatusCount {
+            status,
+            count: project.adrs.iter().filter(|a| a.status == status).count(),
+        })
+        .collect();
     let index = env.get_template("index.html")?.render(context! {
         project_name => name,
-        root => Value::from_safe_string(String::new()),
-        adrs => Serde(&project.adrs),
+        root => Value::from_safe_string("./".to_string()),
+        groups => groups.clone(),
+        adr_count => project.adrs.len(),
+        status_counts => Serde(&status_counts),
+        latest => project.adrs.first().map(Serde),
     })?;
     site.add("index.html", index);
 
@@ -77,6 +140,8 @@ pub fn render(project: &Project) -> Result<Site> {
                 adr => Serde(adr),
                 body_html => markdown_to_html(&adr.body),
                 ids => Serde(&ids),
+                groups => groups.clone(),
+                active => &adr.id,
             })
             .with_context(|| format!("cannot render ADR {}", adr.id))?;
         site.add(Path::new("adr").join(&adr.id).join("index.html"), page);
@@ -105,6 +170,43 @@ fn markdown_to_html(markdown: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn adr(id: &str, date: &str) -> Adr {
+        let src = format!("---\ntitle: {id}\nstatus: accepted\ndate: {date}\n---\n");
+        Adr::parse(Path::new(&format!("docs/adr/{id}.md")), &src).unwrap()
+    }
+
+    #[test]
+    fn groups_by_month_newest_first() {
+        let adrs = [
+            adr("a", "2026-11-10"),
+            adr("b", "2026-12-01"),
+            adr("c", "2025-12-31"),
+            adr("d", "2026-11-25"),
+            adr("e", "2026-12-01"),
+        ];
+        let groups = group_by_month(&adrs);
+        let shape: Vec<(&str, Vec<&str>)> = groups
+            .iter()
+            .map(|g| {
+                let ids = g.adrs.iter().map(|a| a.id.as_str()).collect();
+                (g.label.as_str(), ids)
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                ("2026 December", vec!["e", "b"]),
+                ("2026 November", vec!["d", "a"]),
+                ("2025 December", vec!["c"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn groups_nothing_into_no_groups() {
+        assert!(group_by_month(&[]).is_empty());
+    }
 
     #[test]
     fn renders_markdown_with_tables() {

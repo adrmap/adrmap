@@ -197,9 +197,15 @@ fn build_lists_the_new_adrs() {
         .stdout(predicate::str::contains("Rendered 3 ADRs"));
 
     let index = fs::read_to_string(tmp.path().join(".adrmap/out/index.html")).unwrap();
-    assert_eq!(index.matches("Use Postgres").count(), 2, "{index}");
+    assert_eq!(
+        index
+            .matches("<span class=\"timeline-title\">Use Postgres</span>")
+            .count(),
+        2,
+        "{index}"
+    );
     for id in ["use-postgres", "use-postgres-2"] {
-        let href = format!("href=\"adr/{}-{id}/index.html\"", today());
+        let href = format!("href=\"./adr/{}-{id}/index.html\"", today());
         assert!(index.contains(&href), "{href}\n{index}");
     }
 }

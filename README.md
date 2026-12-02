@@ -91,6 +91,51 @@ and prints only its path, so it is easy to script (e.g. `$EDITOR "$(adrmap new "
 - `--date YYYY-MM-DD`: the decision date, default today.
 - `--dir <dir>`: the ADR directory, default the first of `adr.dirs` in `adrmap.toml`.
 
+## The website
+
+The site has two panels. On the left is a timeline of every ADR, newest first and grouped by month
+("2026 December"), each entry with its title, date and a color-coded status badge. On the right is the
+selected ADR. The home page shows an overview: the project name, the number of ADRs by status and
+the latest decision. The ADR you are reading is highlighted in the timeline.
+
+Clicking a link loads the ADR in place, without a full page reload. The address bar changes to
+`…/adr/<id>/`, and the browser's back and forward buttons work. Every ADR also has its own complete
+page, so links can be shared and refreshed, and the site works with JavaScript off and when opened
+from `file://`. In those cases links are ordinary page loads. On narrow screens the timeline folds
+away behind a **Menu** button.
+
+### Publishing on GitHub Pages
+
+Set *Settings → Pages → Source* to **GitHub Actions** and add `.github/workflows/adr-site.yml`:
+
+```yaml
+name: ADR site
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL https://raw.githubusercontent.com/adrmap/adrmap/main/install.sh | sh
+      - run: ~/.local/bin/adrmap build --out site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
+```
+
+All links are relative, so the site works under `https://<org>.github.io/<repo>/` as it is.
+
 ## ADR format
 
 Each ADR is a Markdown file named `YYYYMMDD-short-title.md` in an ADR directory (default `docs/adr/`).
@@ -135,7 +180,7 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
 
-The HTML templates live in `templates/`, the stylesheet and the preview reload script in `assets/`; both are compiled into the binary.
+The HTML templates live in `templates/`, the stylesheet, the site script (`app.js`) and the preview reload script in `assets/`; all are compiled into the binary.
 Releasing is described in [CONTRIBUTING.md](CONTRIBUTING.md#release).
 
 ## License

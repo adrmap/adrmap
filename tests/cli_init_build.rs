@@ -103,7 +103,7 @@ fn build_renders_index_and_adr_pages() {
         index.contains("Use Architecture Decision Records"),
         "{index}"
     );
-    assert!(index.contains(&format!("href=\"adr/{first_id}/index.html\"")));
+    assert!(index.contains(&format!("href=\"./adr/{first_id}/index.html\"")));
     assert!(index.contains(&today().format("%Y-%m-%d").to_string()));
     assert!(index.contains("status-accepted"));
     // newest first
@@ -123,7 +123,8 @@ fn build_renders_index_and_adr_pages() {
     assert!(!css.is_empty());
     for html in [&index, &page] {
         assert!(!html.contains("http://"), "external http reference");
-        assert!(!html.contains("<script"), "no scripts expected");
+        assert!(html.contains("<script src=\""), "site script expected");
+        assert!(!html.contains("<script>"), "no inline scripts expected");
         assert!(!html.contains("__adrmap/events"), "preview reload script");
         assert!(!html.contains("cdn"), "CDN reference");
     }

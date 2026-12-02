@@ -1,19 +1,23 @@
 {% extends "layout.html" %}
 {% block content %}
-    <h1>Decisions</h1>
-{% if adrs %}
-    <ol class="adr-list">
-{% for adr in adrs %}
-      <li class="adr-item">
-        <a class="adr-link" href="adr/{{ adr.id }}/index.html">{{ adr.title }}</a>
-        <span class="adr-meta">
-          <time datetime="{{ adr.date }}">{{ adr.date }}</time>
-          <span class="status status-{{ adr.status }}">{{ adr.status }}</span>
-        </span>
-      </li>
+    <section class="overview">
+      <h1>{{ project_name }}</h1>
+      <p class="overview-count">{{ adr_count }} architecture decision record{% if adr_count != 1 %}s{% endif %}</p>
+{% if adr_count %}
+      <ul class="status-summary">
+{% for s in status_counts %}
+        <li><span class="status status-{{ s.status }}">{{ s.status }}</span> <span class="status-count">{{ s.count }}</span></li>
 {% endfor %}
-    </ol>
-{% else %}
-    <p class="empty">No ADRs yet.</p>
+      </ul>
 {% endif %}
+{% if latest %}
+      <h2>Latest decision</h2>
+      <p class="latest">
+        <a href="{{ root }}adr/{{ latest.id }}/index.html">{{ latest.title }}</a>
+        <span class="adr-meta"><time datetime="{{ latest.date }}">{{ latest.date }}</time> <span class="status status-{{ latest.status }}">{{ latest.status }}</span></span>
+      </p>
+{% else %}
+      <p class="empty">No ADRs yet. Create one in your ADR directory and rebuild.</p>
+{% endif %}
+    </section>
 {% endblock %}

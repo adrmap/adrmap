@@ -115,7 +115,8 @@ fn preview_serves_site_and_rerenders_on_change() {
         fs::read_to_string(tmp.path().join(format!(".adrmap/out/adr/{id}/index.html"))).unwrap();
     let (_, served) = get(preview.port, &format!("/adr/{id}/"));
     let script_start = served.find("<script>").unwrap();
-    let script_end = served.find("</script>\n").unwrap() + "</script>\n".len();
+    let script_end =
+        script_start + served[script_start..].find("</script>\n").unwrap() + "</script>\n".len();
     let stripped = format!("{}{}", &served[..script_start], &served[script_end..]);
     assert_eq!(stripped, built);
     assert!(!built.contains("__adrmap/events"));
