@@ -1,0 +1,29 @@
+{
+  "name": "adrmap",
+  "version": "0.0.0",
+  "description": "Architecture Decision Records as Markdown, published as a static website. A single fast binary; an alternative to log4brains.",
+  "keywords": ["adr", "architecture", "decision-records", "log4brains", "documentation", "static-site"],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adrmap/adrmap.git"
+  },
+  "homepage": "https://github.com/adrmap/adrmap#readme",
+  "bugs": "https://github.com/adrmap/adrmap/issues",
+  "bin": {
+    "adrmap": "bin/adrmap.js"
+  },
+  "files": ["bin/adrmap.js"],
+  "engines": {
+    "node": ">=16"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "optionalDependencies": {
+    "@adrmap/cli-linux-x64": "0.0.0",
+    "@adrmap/cli-darwin-x64": "0.0.0",
+    "@adrmap/cli-darwin-arm64": "0.0.0",
+    "@adrmap/cli-win32-x64": "0.0.0"
+  }
+}

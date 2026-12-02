@@ -139,3 +139,125 @@ jobs:
             Write-Host "::error::expected '$expected<commit>)', got: $out"
             exit 1
           }
+
+  # Publishes the npm packages (`npx adrmap`): the four @adrmap/cli-<platform> packages filled with
+  # the binaries built above, then `adrmap` itself, all with the tag's version. Pre-releases go to
+  # the `next` dist-tag, so `npx adrmap` keeps installing the last stable one.
+  # Without an NPM_TOKEN secret the job only stages and packs the packages and skips publishing.
+  publish-npm:
+    name: Publish to npm
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Stage the npm packages
+        run: |
+          mkdir -p bin/linux-x64 bin/darwin-x64 bin/darwin-arm64 bin/win32-x64
+          tar -xzf dist/adrmap-x86_64-unknown-linux-musl.tar.gz -C bin/linux-x64 adrmap
+          tar -xzf dist/adrmap-x86_64-apple-darwin.tar.gz -C bin/darwin-x64 adrmap
+          tar -xzf dist/adrmap-aarch64-apple-darwin.tar.gz -C bin/darwin-arm64 adrmap
+          unzip -j dist/adrmap-x86_64-pc-windows-msvc.zip adrmap.exe -d bin/win32-x64
+          node npm/stage.js "${GITHUB_REF_NAME#v}" npm-dist \
+            linux-x64=bin/linux-x64/adrmap \
+            darwin-x64=bin/darwin-x64/adrmap \
+            darwin-arm64=bin/darwin-arm64/adrmap \
+            win32-x64=bin/win32-x64/adrmap.exe
+          for pkg in npm-dist/*/; do (cd "$pkg" && npm pack --dry-run); done
+      - name: Publish
+        id: publish
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::notice::NPM_TOKEN secret is not set: npm packages were staged but not published"
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          tag=latest
+          case "$version" in *-*) tag=next ;; esac
+          # Platform packages first: `adrmap` must never point at versions that do not exist yet.
+          for pkg in cli-linux-x64 cli-darwin-x64 cli-darwin-arm64 cli-win32-x64 adrmap; do
+            name=$(node -p "require('./npm-dist/$pkg/package.json').name")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already published, skipping" # a re-run of the workflow
+              continue
+            fi
+            (cd "npm-dist/$pkg" && npm publish --access public --provenance --tag "$tag")
+          done
+          echo "published=true" >> "$GITHUB_OUTPUT"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # `npx adrmap@<version>` from the registry on every OS: version, init, and the exit code of a
+  # failing build.
+  smoke-test-npm:
+    name: npx on ${{ matrix.name }}
+    needs: publish-npm
+    if: needs.publish-npm.outputs.published == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            os: ubuntu-latest
+          - name: macOS Apple Silicon
+            os: macos-latest
+          - name: macOS Intel (Rosetta)
+            os: macos-latest
+            node-arch: x64
+          - name: Windows x86_64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          architecture: ${{ matrix.node-arch }}
+      - name: npx adrmap --version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          node -p '"node " + process.version + " " + process.platform + "-" + process.arch'
+          # The registry can take a moment to serve a freshly published version.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if out=$(npx --yes "adrmap@$version" --version); then break; fi
+            echo "attempt $attempt failed, retrying in 30 s"
+            sleep 30
+          done
+          echo "$out"
+          case "$out" in
+            "adrmap $version ("*) ;;
+            *) echo "::error::expected 'adrmap $version (<commit>)', got: $out"; exit 1 ;;
+          esac
+      - name: npx adrmap init / build
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir "$RUNNER_TEMP/project" && cd "$RUNNER_TEMP/project"
+          npx --yes "adrmap@$version" init
+          npx --yes "adrmap@$version" build
+          adr=$(find docs/adr -name '2*.md' | head -n 1)
+          sed -i.bak 's/^status: .*/status: foo/' "$adr" && rm "$adr.bak"
+          set +e
+          npx --yes "adrmap@$version" build
+          code=$?
+          set -e
+          if [ "$code" != 1 ]; then
+            echo "::error::a build with an invalid ADR exited with $code, expected 1"
+            exit 1
+          fi

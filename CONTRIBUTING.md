@@ -41,6 +41,24 @@ Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
 4. Its last job installs the release with `install.sh` / `install.ps1` on Linux, macOS (Apple
    Silicon and Intel via Rosetta) and Windows and checks `adrmap --version`.
 
+5. It then publishes the npm packages from the same binaries (`npm/`, see below) with the tag's
+   version: the four `@adrmap/cli-<platform>` packages, then `adrmap`. Pre-releases go to the
+   `next` dist-tag, stable releases to `latest`. This needs an `NPM_TOKEN` repository secret (an
+   npm automation token allowed to publish `adrmap` and the `@adrmap` scope); without it the job
+   stages the packages and skips publishing. After publishing, `npx adrmap@<version>` is
+   smoke-tested on the same OSes.
+
+The npm wrapper lives in `npm/`: `npm/adrmap` is the main package (`bin/adrmap.js` finds the
+platform package's binary and runs it), `npm/platforms/<platform>` the platform packages (`os` /
+`cpu` restricted, so npm installs only the matching one). `node npm/stage.js <version> <out-dir>
+<platform>=<binary>...` lays them out for publishing. Tests:
+
+```sh
+node --test npm/adrmap/test/*.test.js           # unit tests
+cargo build --release && ADRMAP_BIN=$PWD/target/release/adrmap \
+  node --test npm/adrmap/test/*.test.js         # + end to end: pack, npm i -D, npx adrmap ...
+```
+
 `adrmap --version` prints the crate version and the commit it was built from
 (`adrmap 0.1.0 (1a2b3c4)`); `build.rs` takes the commit from git, or from `ADRMAP_GIT_HASH` when
 building without a git checkout.

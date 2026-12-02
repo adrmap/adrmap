@@ -35,6 +35,22 @@ Installs `adrmap.exe` to `%LOCALAPPDATA%\Programs\adrmap\bin` and adds it to you
 (open a new terminal afterwards). It takes the same `ADRMAP_VERSION` and `ADRMAP_INSTALL_DIR`
 variables; `ADRMAP_NO_MODIFY_PATH=1` leaves `PATH` alone.
 
+**With npm** (`npx adrmap`), on the same four platforms, Node.js 16 or newer:
+
+```sh
+npx adrmap init           # no install: runs the latest release
+npm i -D adrmap           # or pin it in your project; `npx adrmap` then uses this version
+```
+
+The `adrmap` package pulls in the prebuilt binary for your platform as an optional dependency
+(`@adrmap/cli-<os>-<cpu>`) and runs it; nothing is downloaded in a postinstall script, so it works
+behind proxies and with offline npm mirrors. Release candidates are on the `next` tag
+(`npx adrmap@next`).
+
+> **Coming from log4brains?** `npx adrmap` takes the place of `npx log4brains`, with the familiar
+> `init`, `preview` and `build` commands, and `npm i -D adrmap` can sit next to (or replace)
+> `log4brains` in your `devDependencies`.
+
 **Manual download:** take `adrmap-<target>.tar.gz` (`.zip` on Windows) from a release, check it
 against `checksums.txt` (`sha256sum -c checksums.txt --ignore-missing`) and put `adrmap` on your
 `PATH`. The binaries are not signed: if macOS refuses to open one downloaded with a browser
