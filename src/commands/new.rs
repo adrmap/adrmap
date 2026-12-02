@@ -86,7 +86,9 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
             Ok(mut file) => {
                 file.write_all(content.as_bytes())
                     .with_context(|| format!("cannot write {}", path.display()))?;
-                println!("{}", dir.join(format!("{id}.md")).display());
+                // `/` on every OS, like `init`: the same output for scripts everywhere.
+                let dir = dir.to_string_lossy();
+                println!("{}/{id}.md", dir.trim_end_matches(['/', '\\']));
                 return Ok(());
             }
             Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
