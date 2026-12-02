@@ -38,7 +38,7 @@ pub fn index_script(adrs: &[Adr]) -> String {
 /// whitespace. Markup, raw HTML, link targets and image URLs are dropped.
 fn plain_text(markdown: &str) -> String {
     let mut out = String::new();
-    for event in Parser::new_ext(markdown, super::markdown_options()) {
+    for event in Parser::new_ext(markdown, crate::markdown::options()) {
         match event {
             Event::Text(text) | Event::Code(text) => out.push_str(&text),
             Event::SoftBreak | Event::HardBreak | Event::Rule | Event::End(TagEnd::TableCell) => {

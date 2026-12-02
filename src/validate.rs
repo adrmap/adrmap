@@ -7,6 +7,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::adr::Adr;
+use crate::markdown;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -73,7 +74,7 @@ pub fn display_path(path: &Path) -> String {
     }
 }
 
-/// The rules that look across ADRs, plus the file name convention.
+/// The rules that look across ADRs, plus the file name convention and missing attachments.
 pub fn validate(adrs: &[Adr]) -> Vec<Diagnostic> {
     let ids: HashSet<&str> = adrs.iter().map(|a| a.id.as_str()).collect();
     let mut out = Vec::new();
@@ -96,8 +97,38 @@ pub fn validate(adrs: &[Adr]) -> Vec<Diagnostic> {
                 ));
             }
         }
+        out.extend(missing_links(adr));
     }
     out
+}
+
+/// A warning for every relative link or image whose file does not exist, e.g. `./img/nincs.png`.
+fn missing_links(adr: &Adr) -> Vec<Diagnostic> {
+    let dir = adr.path.parent().unwrap_or(Path::new(""));
+    let missing: Vec<_> = markdown::local_links(&adr.body)
+        .into_iter()
+        .filter(|link| !dir.join(&link.path).exists())
+        .collect();
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    // The body is the end of the file: count the lines above it for the line numbers.
+    let lines_above = std::fs::read_to_string(&adr.path).ok().and_then(|src| {
+        let start = src.len().checked_sub(adr.body.len())?;
+        (src.get(start..)? == adr.body).then(|| src[..start].matches('\n').count())
+    });
+    missing
+        .into_iter()
+        .map(|link| {
+            let kind = if link.image { "image" } else { "link target" };
+            Diagnostic {
+                path: adr.path.clone(),
+                line: lines_above.map(|n| n + adr.body[..link.offset].matches('\n').count() + 1),
+                severity: Severity::Warning,
+                message: format!("{kind} not found: {}", link.url),
+            }
+        })
+        .collect()
 }
 
 /// `YYYYMMDD-slug`: eight digits, a dash, then a non-empty slug.
@@ -161,6 +192,40 @@ mod tests {
         assert!(!is_conventional_id("20261301-bad-month"));
         assert!(!is_conventional_id("20261201-"));
         assert!(!is_conventional_id("0001-use-postgres"));
+    }
+
+    #[test]
+    fn missing_relative_link_targets_are_warnings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("docs/adr");
+        std::fs::create_dir_all(dir.join("img")).unwrap();
+        std::fs::write(dir.join("img/arch.png"), "png").unwrap();
+        let path = dir.join("20260101-a.md");
+        let src = "---\ntitle: T\nstatus: accepted\ndate: 2026-01-01\n---\n\n# A\n\n\
+                   ![ok](./img/arch.png) [web](https://x.org)\n\n\
+                   ![gone](./img/nincs.png)\n[pdf](files/x.pdf#page=2)\n";
+        std::fs::write(&path, src).unwrap();
+        let adr = Adr::parse(&path, src).unwrap();
+
+        let diags = validate(&[adr]);
+        let shown: Vec<String> = diags
+            .iter()
+            .map(|d| {
+                let rel = d.path.strip_prefix(tmp.path()).unwrap().to_path_buf();
+                Diagnostic {
+                    path: rel,
+                    ..d.clone()
+                }
+                .to_string()
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "docs/adr/20260101-a.md:11: warning: image not found: ./img/nincs.png",
+                "docs/adr/20260101-a.md:12: warning: link target not found: files/x.pdf#page=2",
+            ]
+        );
     }
 
     #[test]

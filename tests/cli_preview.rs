@@ -244,3 +244,30 @@ fn preview_fails_when_port_is_taken() {
     );
     assert!(stderr.contains("--port"), "{stderr}");
 }
+
+#[test]
+fn preview_serves_attachments_and_reloads_when_one_changes() {
+    let tmp = TempDir::new().unwrap();
+    init(tmp.path());
+    let img = tmp.path().join("docs/adr/img/arch.svg");
+    fs::create_dir_all(img.parent().unwrap()).unwrap();
+    fs::write(&img, "<svg>old</svg>").unwrap();
+    let preview = start_preview(tmp.path(), 0);
+
+    assert_eq!(
+        get(preview.port, "/adr/img/arch.svg"),
+        (200, "<svg>old</svg>".to_string())
+    );
+    // Replacing the image re-renders the site (and reloads open pages).
+    fs::write(&img, "<svg>new</svg>").unwrap();
+    wait_until("the new image", || {
+        get(preview.port, "/adr/img/arch.svg").1 == "<svg>new</svg>"
+    });
+    // A new attachment in a new subdirectory is picked up too.
+    let pdf = tmp.path().join("docs/adr/files/spec.pdf");
+    fs::create_dir_all(pdf.parent().unwrap()).unwrap();
+    fs::write(&pdf, "%PDF-1.4").unwrap();
+    wait_until("the new PDF", || {
+        get(preview.port, "/adr/files/spec.pdf").0 == 200
+    });
+}
