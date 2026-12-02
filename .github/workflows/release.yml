@@ -1,0 +1,141 @@
+name: Release
+
+# Pushing a `v*` tag builds adrmap for the four release targets and publishes a GitHub Release
+# with one archive per target and a checksums.txt. The tag must match the version in Cargo.toml.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-version:
+    name: Tag matches Cargo.toml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare tag and crate version
+        run: |
+          crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "${GITHUB_REF_NAME}" != "v${crate}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match Cargo.toml version ${crate} (expected v${crate})"
+            exit 1
+          fi
+
+  build:
+    name: ${{ matrix.target }}
+    needs: check-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package (tar.gz)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p pkg dist
+          cp target/${{ matrix.target }}/release/adrmap README.md LICENSE pkg/
+          tar -czf dist/adrmap-${{ matrix.target }}.tar.gz -C pkg adrmap README.md LICENSE
+      - name: Package (zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg, dist | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/adrmap.exe, README.md, LICENSE pkg/
+          Compress-Archive -Path pkg/* -DestinationPath dist/adrmap-${{ matrix.target }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adrmap-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum adrmap-* > checksums.txt
+          cat checksums.txt
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          # A tag with a pre-release suffix (v0.1.0-rc.1) becomes a pre-release, so
+          # `releases/latest` (used by the install scripts) keeps pointing at the last stable one.
+          case "${GITHUB_REF_NAME}" in *-*) flags="--prerelease" ;; esac
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" --title "${GITHUB_REF_NAME}" --generate-notes $flags
+
+  # Installs the fresh release with the real install scripts on every OS and checks the version.
+  smoke-test:
+    name: Install on ${{ matrix.name }}
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            os: ubuntu-latest
+            shell: sh install.sh
+          - name: macOS Apple Silicon
+            os: macos-latest
+            shell: sh install.sh
+          - name: macOS Intel (Rosetta)
+            os: macos-latest
+            shell: arch -x86_64 /bin/sh install.sh
+          - name: Windows x86_64
+            os: windows-latest
+            shell: pwsh -NoProfile -File install.ps1
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with the install script
+        shell: bash
+        env:
+          ADRMAP_VERSION: ${{ github.ref_name }}
+          ADRMAP_INSTALL_DIR: ${{ runner.temp }}/adrmap-bin
+        run: ${{ matrix.shell }}
+      - name: adrmap --version
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP ($IsWindows ? 'adrmap-bin/adrmap.exe' : 'adrmap-bin/adrmap')
+          $out = & $exe --version
+          Write-Host $out
+          $expected = "adrmap $($env:GITHUB_REF_NAME.Substring(1)) ("
+          if (-not $out.StartsWith($expected)) {
+            Write-Host "::error::expected '$expected<commit>)', got: $out"
+            exit 1
+          }
