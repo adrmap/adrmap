@@ -1,4 +1,4 @@
-//! `adrmap new`: creates an ADR from the built-in template.
+//! `adrmap new`: creates an ADR from a template (see `crate::templates`).
 
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
@@ -9,10 +9,9 @@ use chrono::{Local, NaiveDate};
 use clap::Args;
 
 use crate::adr::{Adr, Status};
-use crate::config::Config;
+use crate::config::{Config, CONFIG_FILE};
 use crate::slug::slugify;
-
-const MADR_BODY: &str = include_str!("../../templates/adr/madr.md");
+use crate::templates;
 
 #[derive(Debug, Args)]
 pub struct NewArgs {
@@ -33,6 +32,9 @@ pub struct NewArgs {
     /// ADR directory [default: the first of adr.dirs in adrmap.toml]
     #[arg(long, value_name = "DIR")]
     pub dir: Option<PathBuf>,
+    /// madr | nygard | path of a template file [default: adr.template in adrmap.toml, madr]
+    #[arg(long, value_name = "NAME|PATH")]
+    pub template: Option<String>,
 }
 
 pub fn run(root: &Path, args: NewArgs) -> Result<()> {
@@ -44,16 +46,20 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
     if slug.is_empty() {
         bail!("cannot make a file name from the title `{title}`: it has no letters or digits");
     }
+    // With `--dir`, adrmap.toml is optional, as before.
+    let config = if args.dir.is_some() && !root.join(CONFIG_FILE).exists() {
+        Config::default()
+    } else {
+        Config::load(root)?
+    };
     let dir = match args.dir {
         Some(dir) => dir,
-        None => {
-            let config = Config::load(root)?;
-            match config.adr.dirs.first() {
-                Some(dir) => PathBuf::from(dir),
-                None => bail!("adr.dirs in adrmap.toml is empty, add a directory or use --dir"),
-            }
-        }
+        None => match config.adr.dirs.first() {
+            Some(dir) => PathBuf::from(dir),
+            None => bail!("adr.dirs in adrmap.toml is empty, add a directory or use --dir"),
+        },
     };
+    let template = templates::resolve(root, templates::chosen(args.template.as_deref(), &config))?;
     let date = args.date.unwrap_or_else(|| Local::now().date_naive());
 
     let abs_dir = root.join(&dir);
@@ -61,7 +67,7 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
         .with_context(|| format!("cannot create {}", abs_dir.display()))?;
 
     let base = format!("{}-{slug}", date.format("%Y%m%d"));
-    let adr = Adr {
+    let mut adr = Adr {
         id: base.clone(),
         path: abs_dir.join(format!("{base}.md")),
         title: title.to_string(),
@@ -70,8 +76,9 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
         tags: clean(args.tags),
         deciders: clean(args.deciders),
         supersedes: Vec::new(),
-        body: MADR_BODY.to_string(),
+        body: String::new(),
     };
+    adr.body = templates::render_body(root, &template, &adr)?;
     let content = adr.to_markdown();
 
     // Never overwrite: on a clash try `-2`, `-3`, ...

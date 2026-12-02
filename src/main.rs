@@ -4,6 +4,7 @@ mod config;
 mod repo;
 mod site;
 mod slug;
+mod templates;
 mod validate;
 
 use std::path::{Path, PathBuf};
@@ -30,7 +31,11 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Set up adrmap in the current directory: adrmap.toml, docs/adr/ and a first ADR
-    Init,
+    Init {
+        /// Template of new ADRs, saved in adrmap.toml: madr | nygard | path of a template file
+        #[arg(long, value_name = "NAME|PATH")]
+        template: Option<String>,
+    },
     /// Build the static website from the ADRs
     Build {
         /// Output directory [default: build.out_dir from adrmap.toml, .adrmap/out]
@@ -48,16 +53,19 @@ enum Command {
     },
     /// Create a new ADR and print its path
     New(commands::new::NewArgs),
+    /// List the ADR templates: the built-in ones and the project's own
+    Templates,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let root = Path::new(".");
     let result = match cli.command {
-        Command::Init => commands::init::run(root),
+        Command::Init { template } => commands::init::run(root, template),
         Command::Build { out } => commands::build::run(root, out),
         Command::Preview { port, open } => commands::preview::run(root, port, open),
         Command::New(args) => commands::new::run(root, args),
+        Command::Templates => commands::templates::run(root),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
