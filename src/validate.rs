@@ -1,0 +1,171 @@
+//! Validation of ADRs: the [`Diagnostic`] type and the rules that need every
+//! ADR at once. Per-file rules (frontmatter, required fields, status, date)
+//! run while parsing, in [`crate::adr::Adr::parse`].
+
+use std::collections::HashSet;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use crate::adr::Adr;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// A problem with one ADR file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub path: PathBuf,
+    /// 1-based line in the file, when known.
+    pub line: Option<usize>,
+    pub severity: Severity,
+    pub message: String,
+}
+
+impl Diagnostic {
+    pub fn error(path: &Path, line: Option<usize>, message: impl Into<String>) -> Diagnostic {
+        Diagnostic {
+            path: path.to_path_buf(),
+            line,
+            severity: Severity::Error,
+            message: message.into(),
+        }
+    }
+
+    pub fn warning(path: &Path, message: impl Into<String>) -> Diagnostic {
+        Diagnostic {
+            path: path.to_path_buf(),
+            line: None,
+            severity: Severity::Warning,
+            message: message.into(),
+        }
+    }
+
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+}
+
+/// `path:line: message` for errors, `path: warning: message` for warnings.
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", display_path(&self.path))?;
+        if let Some(line) = self.line {
+            write!(f, ":{line}")?;
+        }
+        if self.severity == Severity::Warning {
+            f.write_str(": warning")?;
+        }
+        write!(f, ": {}", self.message)
+    }
+}
+
+/// A path with `/` separators on every platform, so messages read the same
+/// everywhere: `docs/adr/x.md`, not `docs\adr\x.md` on Windows.
+pub fn display_path(path: &Path) -> String {
+    let shown = path.display().to_string();
+    if cfg!(windows) {
+        shown.replace('\\', "/")
+    } else {
+        shown
+    }
+}
+
+/// The rules that look across ADRs, plus the file name convention.
+pub fn validate(adrs: &[Adr]) -> Vec<Diagnostic> {
+    let ids: HashSet<&str> = adrs.iter().map(|a| a.id.as_str()).collect();
+    let mut out = Vec::new();
+    for adr in adrs {
+        if !is_conventional_id(&adr.id) {
+            out.push(Diagnostic::warning(
+                &adr.path,
+                format!(
+                    "file name `{}.md` does not follow the YYYYMMDD-slug.md pattern",
+                    adr.id
+                ),
+            ));
+        }
+        for target in &adr.supersedes {
+            if !ids.contains(target.as_str()) {
+                out.push(Diagnostic::error(
+                    &adr.path,
+                    None,
+                    format!("supersedes unknown ADR {target}"),
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// `YYYYMMDD-slug`: eight digits, a dash, then a non-empty slug.
+fn is_conventional_id(id: &str) -> bool {
+    let Some((date, slug)) = id.split_once('-') else {
+        return false;
+    };
+    date.len() == 8
+        && date.bytes().all(|b| b.is_ascii_digit())
+        && chrono::NaiveDate::parse_from_str(date, "%Y%m%d").is_ok()
+        && !slug.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn adr(id: &str, supersedes: &[&str]) -> Adr {
+        let src = format!(
+            "---\ntitle: T\nstatus: accepted\ndate: 2026-01-01\nsupersedes: [{}]\n---\n",
+            supersedes.join(", ")
+        );
+        Adr::parse(Path::new(&format!("docs/adr/{id}.md")), &src).unwrap()
+    }
+
+    #[test]
+    fn valid_adrs_have_no_diagnostics() {
+        let adrs = [
+            adr("20260101-old", &[]),
+            adr("20260201-new", &["20260101-old"]),
+        ];
+        assert_eq!(validate(&adrs), []);
+    }
+
+    #[test]
+    fn unknown_supersedes_target_is_an_error() {
+        let diags = validate(&[adr("20260101-a", &["20990101-nincs"])]);
+        assert_eq!(diags.len(), 1);
+        assert!(diags[0].is_error());
+        assert_eq!(
+            diags[0].to_string(),
+            "docs/adr/20260101-a.md: supersedes unknown ADR 20990101-nincs"
+        );
+    }
+
+    #[test]
+    fn unconventional_file_name_is_a_warning() {
+        let diags = validate(&[adr("use-postgres", &[])]);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].severity, Severity::Warning);
+        assert_eq!(
+            diags[0].to_string(),
+            "docs/adr/use-postgres.md: warning: file name `use-postgres.md` does not follow the YYYYMMDD-slug.md pattern"
+        );
+    }
+
+    #[test]
+    fn conventional_ids() {
+        assert!(is_conventional_id("20261201-use-postgres"));
+        assert!(!is_conventional_id("2026-12-01-use-postgres"));
+        assert!(!is_conventional_id("20261301-bad-month"));
+        assert!(!is_conventional_id("20261201-"));
+        assert!(!is_conventional_id("0001-use-postgres"));
+    }
+
+    #[test]
+    fn display_includes_line_when_known() {
+        let d = Diagnostic::error(Path::new("a.md"), Some(3), "bad");
+        assert_eq!(d.to_string(), "a.md:3: bad");
+    }
+}

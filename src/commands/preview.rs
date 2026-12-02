@@ -23,6 +23,7 @@ use tokio_stream::{Stream, StreamExt};
 use crate::config::CONFIG_FILE;
 use crate::repo::Project;
 use crate::site::{self, Site};
+use crate::validate::Diagnostic;
 
 const RELOAD_JS: &str = include_str!("../../assets/reload.js");
 const EVENTS_PATH: &str = "/__adrmap/events";
@@ -35,7 +36,9 @@ struct AppState {
 }
 
 pub fn run(root: &Path, port: u16, open: bool) -> Result<()> {
-    let project = Project::load(root)?;
+    let loaded = Project::load(root)?;
+    report(&loaded.diagnostics);
+    let project = &loaded.project;
     let watched_dirs: Vec<PathBuf> = project
         .config
         .adr
@@ -44,7 +47,7 @@ pub fn run(root: &Path, port: u16, open: bool) -> Result<()> {
         .map(|d| root.join(d))
         .collect();
     let state = AppState {
-        site: Arc::new(RwLock::new(site::render(&project)?)),
+        site: Arc::new(RwLock::new(site::render(project, &loaded.diagnostics)?)),
         reload: broadcast::channel(16).0,
     };
 
@@ -126,12 +129,28 @@ fn is_relevant(path: &Path) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case("md"))
 }
 
-/// Re-renders the site; on error keeps serving the last good one.
+/// Prints the problems found in the ADRs to stderr; invalid ADRs are skipped.
+fn report(diagnostics: &[Diagnostic]) {
+    for diagnostic in diagnostics {
+        eprintln!("{diagnostic}");
+    }
+    if diagnostics.iter().any(Diagnostic::is_error) {
+        eprintln!("(invalid ADRs are left out of the preview until they are fixed)");
+    }
+}
+
+/// Re-renders the site, skipping invalid ADRs; if the project cannot be loaded
+/// at all (e.g. a broken adrmap.toml), keeps serving the last good one.
 fn rebuild(root: &Path, state: &AppState) {
-    match Project::load(root).and_then(|project| site::render(&project)) {
-        Ok(site) => {
+    let result = Project::load(root).and_then(|loaded| {
+        let site = site::render(&loaded.project, &loaded.diagnostics)?;
+        Ok((site, loaded.diagnostics))
+    });
+    match result {
+        Ok((site, diagnostics)) => {
             *state.site.write().unwrap() = site;
             println!("Change detected, site re-rendered");
+            report(&diagnostics);
             // No receivers (no open page) is not an error.
             let _ = state.reload.send(());
         }

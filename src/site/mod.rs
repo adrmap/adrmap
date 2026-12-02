@@ -25,6 +25,7 @@ use serde::Serialize;
 
 use crate::adr::{Adr, Status};
 use crate::repo::Project;
+use crate::validate::Diagnostic;
 
 const LAYOUT: &str = include_str!("../../templates/layout.html");
 const INDEX: &str = include_str!("../../templates/index.html");
@@ -102,9 +103,14 @@ impl Site {
     }
 }
 
-/// Renders the whole site into memory.
-pub fn render(project: &Project) -> Result<Site> {
-    let env = environment()?;
+/// Renders the whole site into memory. `diagnostics` are shown in a warning
+/// banner on top of every page: `preview` passes them, `build` passes none.
+pub fn render(project: &Project, diagnostics: &[Diagnostic]) -> Result<Site> {
+    let mut env = environment()?;
+    let problems: Vec<String> = diagnostics.iter().map(|d| d.to_string()).collect();
+    let errors = diagnostics.iter().filter(|d| d.is_error()).count();
+    env.add_global("problems", Value::from(problems));
+    env.add_global("problem_errors", errors);
     let ids: Vec<&str> = project.adrs.iter().map(|a| a.id.as_str()).collect();
     let name = &project.config.project.name;
     // Serialized once: every page shares the same sidebar data.

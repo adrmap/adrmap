@@ -5,8 +5,8 @@ it keeps your decisions as Markdown files in the repository and publishes them a
 It is a single binary written in Rust, with every web asset embedded, and an actively maintained
 alternative to [log4brains](https://github.com/thomvaill/log4brains).
 
-> **Status:** early development. `init`, `build`, `preview` and `new` work; search
-> and validation are coming (see the [PRD](docs/prd/adrmap.md)).
+> **Status:** early development. `init`, `build`, `preview`, `new` and validation work; search
+> is coming (see the [PRD](docs/prd/adrmap.md)).
 
 ## Installation
 
@@ -86,8 +86,9 @@ adrmap preview --port 8080
 
 `preview` serves the same pages as `build`, from memory, and watches the ADR directories and
 `adrmap.toml`. When you save a change, the site is re-rendered and open pages reload themselves
-within about a second. If an ADR cannot be parsed, the error is printed and the last good version
-stays online. Stop it with Ctrl+C. The reload script is only added in preview, never by `build`.
+within about a second. Invalid ADRs are left out of the site; their problems are printed to the
+terminal and shown in a warning banner on top of every page until you fix them. If `adrmap.toml`
+itself is broken, the error is printed and the last good version stays online. Stop it with Ctrl+C. The reload script is only added in preview, never by `build`.
 
 ## Creating an ADR
 
@@ -172,6 +173,46 @@ supersedes: [20261101-use-mysql]  # optional, ids of older ADRs
 ```
 
 `README.md` and `template.md` in an ADR directory are not treated as ADRs.
+
+## Validation
+
+Every ADR is checked on each `build` and `preview`. These are **errors**:
+
+- missing frontmatter (the file must start with `---` and the frontmatter must end with `---`)
+- YAML syntax error (reported with its line number)
+- missing `title`, `status` or `date`, or an empty `title`
+- unknown `status` (not one of the six above)
+- invalid `date` (not a real `YYYY-MM-DD` date)
+- `tags`, `deciders` or `supersedes` that is not a list of strings
+- a `supersedes` entry that is not the id of an existing ADR
+- the same ADR id in two ADR directories
+
+A file name that does not follow `YYYYMMDD-slug.md` is only a **warning**.
+
+Problems go to stderr, one per line, as `file[:line]: message`, e.g.
+
+```text
+docs/adr/20261201-use-postgres.md: unknown status "foo" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)
+docs/adr/use-redis.md: warning: file name `use-redis.md` does not follow the YYYYMMDD-slug.md pattern
+```
+
+### In CI
+
+`adrmap build` lists every problem in one run and exits with code **1** if there is any error,
+without writing the site; warnings alone do not fail it (exit code 0). So a build step is enough to
+keep broken ADRs out of the main branch, e.g. in GitHub Actions:
+
+```yaml
+name: ADRs
+on: [push, pull_request]
+jobs:
+  adrs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL https://raw.githubusercontent.com/adrmap/adrmap/main/install.sh | sh
+      - run: ~/.local/bin/adrmap build   # fails the job on invalid ADRs
+```
 
 ## Configuration
 
