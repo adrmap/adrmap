@@ -209,3 +209,97 @@ fn build_lists_the_new_adrs() {
         assert!(index.contains(&href), "{href}\n{index}");
     }
 }
+
+#[test]
+fn without_a_title_outside_a_terminal_fails_at_once() {
+    let tmp = init();
+    adrmap(tmp.path())
+        .arg("new")
+        .write_stdin("")
+        .timeout(std::time::Duration::from_secs(10))
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("please provide a title"))
+        .stderr(predicate::str::contains("interactive terminal"));
+    assert_eq!(adr_count(tmp.path()), 1);
+}
+
+/// Writes an editor script that appends a marker to the file it gets, then exits with `code`.
+#[cfg(unix)]
+fn fake_editor(dir: &Path, code: i32) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("fake editor.sh");
+    fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --wait ] && shift\necho EDITED-BY-TEST >> \"$1\"\nexit {code}\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    // Quoted (the path has a space) and with an argument, like `code --wait`.
+    format!("'{}' --wait", path.display())
+}
+
+#[cfg(unix)]
+#[test]
+fn edit_opens_the_editor_with_arguments() {
+    let tmp = init();
+    let rel = format!("docs/adr/{}-use-redis.md", today());
+    adrmap(tmp.path())
+        .args(["new", "Use Redis", "--edit"])
+        .env_remove("VISUAL")
+        .env("EDITOR", fake_editor(tmp.path(), 0))
+        .assert()
+        .success()
+        .stdout(format!("{rel}\n"));
+    let adr = fs::read_to_string(tmp.path().join(&rel)).unwrap();
+    assert!(adr.starts_with("---\ntitle: Use Redis\n"));
+    assert!(adr.ends_with("EDITED-BY-TEST\n"));
+}
+
+#[cfg(unix)]
+#[test]
+fn with_a_title_the_editor_opens_only_with_edit() {
+    let tmp = init();
+    for args in [
+        &["new", "Use Redis"][..],
+        &["new", "Use Kafka", "--no-edit"],
+    ] {
+        adrmap(tmp.path())
+            .args(args)
+            .env("VISUAL", fake_editor(tmp.path(), 0))
+            .assert()
+            .success();
+    }
+    for entry in fs::read_dir(tmp.path().join("docs/adr")).unwrap() {
+        let adr = fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!adr.contains("EDITED-BY-TEST"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failing_editor_warns_and_keeps_the_file() {
+    let tmp = init();
+    let rel = format!("docs/adr/{}-use-redis.md", today());
+    adrmap(tmp.path())
+        .args(["new", "Use Redis", "--edit"])
+        .env("VISUAL", fake_editor(tmp.path(), 3))
+        .assert()
+        .success()
+        .stdout(format!("{rel}\n"))
+        .stderr(predicate::str::contains("warning: the editor"))
+        .stderr(predicate::str::contains("the ADR was kept"));
+    assert!(tmp.path().join(&rel).exists());
+}
+
+#[test]
+fn edit_and_no_edit_conflict() {
+    let tmp = init();
+    adrmap(tmp.path())
+        .args(["new", "X", "--edit", "--no-edit"])
+        .assert()
+        .failure();
+    assert_eq!(adr_count(tmp.path()), 1);
+}

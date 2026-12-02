@@ -1,4 +1,5 @@
 //! `adrmap new`: creates an ADR from a template (see `crate::templates`).
+//! Without a title, in a terminal, it asks for the fields and opens the file in `$EDITOR`.
 
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
@@ -11,6 +12,8 @@ use clap::Args;
 use crate::adr::{Adr, Status};
 use crate::commands::supersede::mark_superseded;
 use crate::config::{Config, CONFIG_FILE};
+use crate::editor::open_in_editor;
+use crate::prompt::{self, NewInput};
 use crate::repo::Project;
 use crate::slug::slugify;
 use crate::templates;
@@ -37,44 +40,95 @@ pub struct NewArgs {
     /// madr | nygard | path of a template file [default: adr.template in adrmap.toml, madr]
     #[arg(long, value_name = "NAME|PATH")]
     pub template: Option<String>,
+    /// Open the new ADR in $VISUAL / $EDITOR [default: only when asked interactively]
+    #[arg(long, conflicts_with = "no_edit")]
+    pub edit: bool,
+    /// Do not open an editor
+    #[arg(long)]
+    pub no_edit: bool,
     /// An older ADR this one supersedes (id or unique part of it); it becomes `superseded`
     #[arg(long, value_name = "ADR")]
     pub supersedes: Vec<String>,
 }
 
 pub fn run(root: &Path, args: NewArgs) -> Result<()> {
-    let title = args.title.as_deref().map(str::trim).unwrap_or_default();
-    if title.is_empty() {
-        bail!("please provide a title, e.g.: adrmap new \"Use Postgres\"");
+    let flags = NewInput {
+        title: args
+            .title
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        status: args.status,
+        tags: clean(args.tags),
+        deciders: clean(args.deciders),
+    };
+    let interactive = flags.title.is_empty();
+    let input = if !interactive {
+        flags
+    } else if prompt::is_interactive() {
+        prompt::ask(flags)?
+    } else {
+        bail!(
+            "please provide a title, e.g.: adrmap new \"Use Postgres\", \
+             or run it in an interactive terminal"
+        );
+    };
+    let (path, shown) = create(
+        root,
+        input,
+        args.date,
+        args.dir,
+        args.template.as_deref(),
+        &args.supersedes,
+    )?;
+    if args.edit || (interactive && !args.no_edit) {
+        if let Err(err) = open_in_editor(&path) {
+            eprintln!("warning: {err:#}; the ADR was kept");
+        }
     }
+    println!("{shown}");
+    Ok(())
+}
+
+/// Writes the ADR and returns its path, plus the path to print (relative to `root`, with `/`).
+fn create(
+    root: &Path,
+    input: NewInput,
+    date: Option<NaiveDate>,
+    dir: Option<PathBuf>,
+    template: Option<&str>,
+    supersedes: &[String],
+) -> Result<(PathBuf, String)> {
+    let title = input.title.as_str();
     let slug = slugify(title);
     if slug.is_empty() {
         bail!("cannot make a file name from the title `{title}`: it has no letters or digits");
     }
     // With `--dir`, adrmap.toml is optional, as before.
-    let config = if args.dir.is_some() && !root.join(CONFIG_FILE).exists() {
+    let config = if dir.is_some() && !root.join(CONFIG_FILE).exists() {
         Config::default()
     } else {
         Config::load(root)?
     };
-    let dir = match args.dir {
+    let dir = match dir {
         Some(dir) => dir,
         None => match config.adr.dirs.first() {
             Some(dir) => PathBuf::from(dir),
             None => bail!("adr.dirs in adrmap.toml is empty, add a directory or use --dir"),
         },
     };
-    let template = templates::resolve(root, templates::chosen(args.template.as_deref(), &config))?;
-    let date = args.date.unwrap_or_else(|| Local::now().date_naive());
+    let template = templates::resolve(root, templates::chosen(template, &config))?;
+    let date = date.unwrap_or_else(|| Local::now().date_naive());
     // Resolved before anything is written, so a bad reference creates no file.
-    let project = if args.supersedes.is_empty() {
+    let project = if supersedes.is_empty() {
         None
     } else {
         Some(Project::load(root)?.project)
     };
     let mut superseded: Vec<&Adr> = Vec::new();
     if let Some(project) = &project {
-        for reference in &args.supersedes {
+        for reference in supersedes {
             let old = project.resolve(reference)?;
             if !superseded.iter().any(|a| a.id == old.id) {
                 superseded.push(old);
@@ -91,10 +145,10 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
         id: base.clone(),
         path: abs_dir.join(format!("{base}.md")),
         title: title.to_string(),
-        status: args.status,
+        status: input.status,
         date,
-        tags: clean(args.tags),
-        deciders: clean(args.deciders),
+        tags: input.tags,
+        deciders: input.deciders,
         supersedes: superseded.iter().map(|a| a.id.clone()).collect(),
         body: String::new(),
     };
@@ -118,8 +172,8 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
                 }
                 // `/` on every OS, like `init`: the same output for scripts everywhere.
                 let dir = dir.to_string_lossy();
-                println!("{}/{id}.md", dir.trim_end_matches(['/', '\\']));
-                return Ok(());
+                let shown = format!("{}/{id}.md", dir.trim_end_matches(['/', '\\']));
+                return Ok((path, shown));
             }
             Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
             Err(err) => {
