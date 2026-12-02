@@ -257,6 +257,18 @@ main:focus { outline: none; }
 
 .empty { color: var(--muted); }
 
+/* On a superseded ADR: points to the ADR that replaced it. */
+.superseded-banner {
+  margin: 0 0 1rem;
+  padding: 0.6rem 1rem;
+  border-left: 4px solid var(--status-superseded);
+  border-radius: 4px;
+  background: var(--status-superseded-bg);
+  color: var(--status-superseded);
+  font-weight: 600;
+}
+.superseded-banner a { color: inherit; text-decoration: underline; }
+
 /* Preview only: problems found in the ADRs. */
 .problems {
   padding: 0.75rem 1.5rem;

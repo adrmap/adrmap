@@ -85,6 +85,15 @@ pub fn group_by_month(adrs: &[Adr]) -> Vec<MonthGroup<'_>> {
     groups
 }
 
+/// A link to another ADR, by title.
+#[derive(Debug, Serialize)]
+struct AdrLink<'a> {
+    id: &'a str,
+    /// The id when there is no such ADR.
+    title: &'a str,
+    exists: bool,
+}
+
 #[derive(Debug, Serialize)]
 struct StatusCount {
     status: Status,
@@ -119,13 +128,12 @@ impl Site {
 
 /// Renders the whole site into memory. `diagnostics` are shown in a warning
 /// banner on top of every page: `preview` passes them, `build` passes none.
-pub fn render(project: &Project, diagnostics: &[Diagnostic]) -> Result<Site> {
+pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Site> {
     let mut env = environment()?;
     let problems: Vec<String> = diagnostics.iter().map(|d| d.to_string()).collect();
     let errors = diagnostics.iter().filter(|d| d.is_error()).count();
     env.add_global("problems", Value::from(problems));
     env.add_global("problem_errors", errors);
-    let ids: Vec<&str> = project.adrs.iter().map(|a| a.id.as_str()).collect();
     let name = &project.config.project.name;
     // Serialized once: every page shares the same sidebar data.
     let groups = Value::from(Serde(group_by_month(&project.adrs)));
@@ -159,11 +167,32 @@ pub fn render(project: &Project, diagnostics: &[Diagnostic]) -> Result<Site> {
     })?;
     site.add("index.html", index);
 
+    let by_id: BTreeMap<&str, &Adr> = project.adrs.iter().map(|a| (a.id.as_str(), a)).collect();
+    let link = |id: &'a str| match by_id.get(id) {
+        Some(adr) => AdrLink {
+            id,
+            title: &adr.title,
+            exists: true,
+        },
+        None => AdrLink {
+            id,
+            title: id,
+            exists: false,
+        },
+    };
     let template = env.get_template("adr.html")?;
     let mut any_mermaid = false;
     for adr in &project.adrs {
         let body = markdown::render(&adr.body, &ADR_PAGE);
         any_mermaid |= body.has_mermaid;
+        let supersedes: Vec<AdrLink> = adr.supersedes.iter().map(|id| link(id)).collect();
+        let superseded_by: Vec<AdrLink> = project
+            .superseded_by
+            .get(&adr.id)
+            .into_iter()
+            .flatten()
+            .map(|id| link(id))
+            .collect();
         let page = template
             .render(context! {
                 project_name => name,
@@ -171,7 +200,8 @@ pub fn render(project: &Project, diagnostics: &[Diagnostic]) -> Result<Site> {
                 adr => Serde(adr),
                 body_html => body.html,
                 has_mermaid => body.has_mermaid,
-                ids => Serde(&ids),
+                supersedes => Serde(&supersedes),
+                superseded_by => Serde(&superseded_by),
                 groups => groups.clone(),
                 active => &adr.id,
             })
