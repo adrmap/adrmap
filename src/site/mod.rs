@@ -7,7 +7,9 @@
 //! index.html               overview: ADR count by status, latest decision
 //! adr/<id>/index.html      one page per ADR
 //! assets/style.css
-//! assets/app.js            client-side navigation and the mobile menu
+//! assets/app.js            client-side navigation, the mobile menu and the search
+//! assets/vendor/minisearch.js   the search engine (MIT, see THIRD_PARTY_LICENSES)
+//! search-index.js          the search index, see [`search`]
 //! ```
 //!
 //! Every page carries the sidebar timeline (ADRs by month, newest first), rendered at build time,
@@ -27,11 +29,14 @@ use crate::adr::{Adr, Status};
 use crate::repo::Project;
 use crate::validate::Diagnostic;
 
+pub mod search;
+
 const LAYOUT: &str = include_str!("../../templates/layout.html");
 const INDEX: &str = include_str!("../../templates/index.html");
 const ADR: &str = include_str!("../../templates/adr.html");
 const STYLE: &str = include_str!("../../assets/style.css");
 const APP_JS: &str = include_str!("../../assets/app.js");
+const MINISEARCH_JS: &str = include_str!("../../assets/vendor/minisearch.js");
 
 /// Every status, in lifecycle order (the order of the overview on the home page).
 const STATUSES: [Status; 6] = [
@@ -119,6 +124,8 @@ pub fn render(project: &Project, diagnostics: &[Diagnostic]) -> Result<Site> {
 
     site.add("assets/style.css", STYLE);
     site.add("assets/app.js", APP_JS);
+    site.add("assets/vendor/minisearch.js", MINISEARCH_JS);
+    site.add("search-index.js", search::index_script(&project.adrs));
 
     let status_counts: Vec<StatusCount> = STATUSES
         .iter()
@@ -163,13 +170,17 @@ fn environment() -> Result<Environment<'static>> {
     Ok(env)
 }
 
-fn markdown_to_html(markdown: &str) -> String {
-    let options = Options::ENABLE_TABLES
+/// The Markdown extensions of ADR bodies, for the pages and the search index alike.
+fn markdown_options() -> Options {
+    Options::ENABLE_TABLES
         | Options::ENABLE_FOOTNOTES
         | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS;
+        | Options::ENABLE_TASKLISTS
+}
+
+fn markdown_to_html(markdown: &str) -> String {
     let mut out = String::new();
-    html::push_html(&mut out, Parser::new_ext(markdown, options));
+    html::push_html(&mut out, Parser::new_ext(markdown, markdown_options()));
     out
 }
 

@@ -154,6 +154,13 @@ fn preview_serves_site_and_rerenders_on_change() {
             .1
             .contains("Record Decisions")
     });
+    // ... and the search index.
+    let (status, search_index) = get(preview.port, "/search-index.js");
+    assert_eq!(status, 200);
+    assert!(
+        search_index.contains("\"title\":\"Record Decisions\""),
+        "{search_index}"
+    );
 
     // A broken ADR is left out and reported; the rest is still served.
     let broken = tmp.path().join("docs/adr/20200101-broken.md");

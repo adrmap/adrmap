@@ -1,8 +1,11 @@
-// adrmap site script: the mobile menu and client-side navigation.
+// adrmap site script: the mobile menu, client-side navigation and the search.
 //
 // Every page is a complete HTML document, so all of this is an enhancement: without JavaScript
 // the links are plain navigation. Navigation fetches the target page and swaps the <main>
 // element; from file:// (where fetch does not work) links stay plain navigation.
+//
+// The search runs in the browser: search-index.js (window.ADRMAP_INDEX, generated at build time)
+// is fed to the vendored MiniSearch. Both are plain <script>s, so it works from file:// too.
 (function () {
   "use strict";
 
@@ -102,7 +105,124 @@
       });
   }
 
+
+  // Fuzzy search (1-2 typos) and prefix search, a title match ranks above a body match.
+  var SEARCH_OPTIONS = { fuzzy: 0.2, prefix: true, boost: { title: 3 }, combineWith: "AND" };
+  // MiniSearch's default tokenizer, kept to find the matched words in a title.
+  var SEPARATOR = /([\n\r\p{Z}\p{P}]+)/u;
+
+  // Ranks the ADRs matching `query`: title matches first, then body matches, each by score.
+  function rank(engine, query) {
+    return engine
+      .search(query)
+      .map(function (result, i) {
+        var titleTerms = Object.keys(result.match).filter(function (term) {
+          return result.match[term].indexOf("title") !== -1;
+        });
+        return { id: result.id, titleTerms: titleTerms, order: i };
+      })
+      .sort(function (a, b) {
+        return (b.titleTerms.length > 0) - (a.titleTerms.length > 0) || a.order - b.order;
+      });
+  }
+
+  // Fills `el` with `title`, the words in `terms` (lowercase) wrapped in <mark>.
+  function highlight(el, title, terms) {
+    el.textContent = "";
+    title.split(SEPARATOR).forEach(function (part) {
+      if (terms.indexOf(part.toLowerCase()) !== -1) {
+        var mark = document.createElement("mark");
+        mark.textContent = part;
+        el.appendChild(mark);
+      } else if (part) {
+        el.appendChild(document.createTextNode(part));
+      }
+    });
+  }
+
+  function initSearch() {
+    var sidebar = document.getElementById("sidebar");
+    var input = document.getElementById("search");
+    var results = document.getElementById("search-results");
+    var index = window.ADRMAP_INDEX;
+    if (!sidebar || !input || !results || !window.MiniSearch || !index) return;
+    var box = input.parentNode;
+    var empty = box.querySelector(".search-empty");
+    var titles = {};
+    index.adrs.forEach(function (adr) {
+      titles[adr.id] = adr.title;
+    });
+    var engine = null; // built on first use
+    var timer = 0;
+
+    function show(query) {
+      clearTimeout(timer);
+      query = query.trim();
+      results.textContent = "";
+      sidebar.classList.toggle("searching", query !== "");
+      if (query === "") {
+        results.hidden = true;
+        empty.hidden = true;
+        return;
+      }
+      if (!engine) {
+        engine = new window.MiniSearch({ fields: ["title", "text"], searchOptions: SEARCH_OPTIONS });
+        engine.addAll(index.adrs);
+      }
+      var found = rank(engine, query);
+      found.forEach(function (hit) {
+        // The timeline entry of the ADR: same link, date and status badge.
+        var entry = sidebar.querySelector('.timeline-group li[data-id="' + CSS.escape(hit.id) + '"]');
+        if (!entry) return;
+        var item = entry.cloneNode(true);
+        highlight(item.querySelector(".timeline-title"), titles[hit.id], hit.titleTerms);
+        results.appendChild(item);
+      });
+      results.hidden = found.length === 0;
+      empty.hidden = found.length !== 0;
+      empty.textContent = 'No ADRs match "' + query + '"';
+    }
+
+    function clear() {
+      input.value = "";
+      show("");
+    }
+
+    input.addEventListener("input", function () {
+      clearTimeout(timer);
+      if (input.value.trim() === "") return show("");
+      timer = setTimeout(function () {
+        show(input.value);
+      }, 60);
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (input.value) clear();
+        else input.blur();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        show(input.value);
+        var first = results.querySelector("a[href]");
+        if (first) first.click();
+      }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      var target = event.target;
+      if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      event.preventDefault();
+      setMenu(true);
+      input.focus();
+      input.select();
+    });
+
+    box.hidden = false;
+    if (input.value) show(input.value); // the browser restored the field
+  }
+
   function init() {
+    initSearch();
     var toggle = document.querySelector(".nav-toggle");
     if (toggle) {
       toggle.addEventListener("click", function () {

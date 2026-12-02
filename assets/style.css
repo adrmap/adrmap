@@ -8,6 +8,7 @@
   --sidebar-bg: #f6f8fa;
   --active-bg: #e6eaef;
   --sidebar-width: 20rem;
+  --mark-bg: #fff8c5;
 
   /* Status badges: text and background per status (dark mode overrides these). */
   --status-draft: #424a53;
@@ -99,6 +100,24 @@ a:hover { text-decoration: underline; }
 .timeline-link[aria-current="page"] .timeline-title { font-weight: 600; }
 .timeline-title { display: block; line-height: 1.35; }
 .timeline-meta { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.125rem; color: var(--muted); font-size: 0.8rem; }
+
+/* The search box on top of the sidebar (shown by app.js). While searching, the results replace
+   the timeline. */
+.search { margin: 0 0 1rem; padding: 0 0.25rem; }
+.search-input {
+  width: 100%;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+.search-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.search-results { margin-top: 0.75rem; }
+.search-empty { margin: 0.75rem 0.5rem 0; }
+.sidebar.searching .timeline-group, .sidebar.searching > .empty { display: none; }
+.timeline-title mark { background: var(--mark-bg); color: inherit; border-radius: 0.125rem; }
 
 main {
   width: 100%;

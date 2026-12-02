@@ -6,6 +6,8 @@
   <title>{% block title %}{{ project_name }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ root }}assets/style.css">
   <script src="{{ root }}assets/app.js"></script>
+  <script src="{{ root }}assets/vendor/minisearch.js" defer></script>
+  <script src="{{ root }}search-index.js" defer></script>
 </head>
 <body>
 {%- if problems %}
@@ -27,12 +29,17 @@
   </header>
   <div class="layout">
     <nav id="sidebar" class="sidebar" aria-label="Decisions">
+      <div class="search" role="search" hidden>
+        <input id="search" class="search-input" type="search" placeholder="Search ADRs (press /)" aria-label="Search ADRs" aria-controls="search-results" autocomplete="off" spellcheck="false">
+        <ol id="search-results" class="timeline search-results" hidden></ol>
+        <p class="search-empty empty" role="status" hidden></p>
+      </div>
 {% for group in groups %}
       <section class="timeline-group">
         <h2 class="timeline-month">{{ group.label }}</h2>
         <ol class="timeline">
 {% for item in group.adrs %}
-          <li><a class="timeline-link" href="{{ root }}adr/{{ item.id }}/index.html"{% if item.id == active %} aria-current="page"{% endif %}>
+          <li data-id="{{ item.id }}"><a class="timeline-link" href="{{ root }}adr/{{ item.id }}/index.html"{% if item.id == active %} aria-current="page"{% endif %}>
             <span class="timeline-title">{{ item.title }}</span>
             <span class="timeline-meta"><time datetime="{{ item.date }}">{{ item.date }}</time> <span class="status status-{{ item.status }}">{{ item.status }}</span></span>
           </a></li>
