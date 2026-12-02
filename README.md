@@ -5,7 +5,7 @@ it keeps your decisions as Markdown files in the repository and publishes them a
 It is a single binary written in Rust, with every web asset embedded, and an actively maintained
 alternative to [log4brains](https://github.com/thomvaill/log4brains).
 
-> **Status:** early development. `init` and `build` work; `new`, `preview`, search,
+> **Status:** early development. `init`, `build` and `preview` work; `new`, search
 > and validation are coming (see the [PRD](docs/prd/adrmap.md)).
 
 ## Installation
@@ -60,6 +60,19 @@ open .adrmap/out/index.html
 `adrmap build --out <dir>` writes the website somewhere else. The generated site uses relative links
 only, so it works straight from the file system and from any sub-path (e.g. GitHub Pages).
 
+## Local preview
+
+```sh
+adrmap preview          # serves the site on http://localhost:4004
+adrmap preview --open   # ... and opens it in your default browser
+adrmap preview --port 8080
+```
+
+`preview` serves the same pages as `build`, from memory, and watches the ADR directories and
+`adrmap.toml`. When you save a change, the site is re-rendered and open pages reload themselves
+within about a second. If an ADR cannot be parsed, the error is printed and the last good version
+stays online. Stop it with Ctrl+C. The reload script is only added in preview, never by `build`.
+
 ## ADR format
 
 Each ADR is a Markdown file named `YYYYMMDD-short-title.md` in an ADR directory (default `docs/adr/`).
@@ -104,7 +117,7 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
 
-The HTML templates live in `templates/`, the stylesheet in `assets/`; both are compiled into the binary.
+The HTML templates live in `templates/`, the stylesheet and the preview reload script in `assets/`; both are compiled into the binary.
 Releasing is described in [CONTRIBUTING.md](CONTRIBUTING.md#release).
 
 ## License

@@ -35,6 +35,15 @@ enum Command {
         #[arg(long, value_name = "DIR")]
         out: Option<PathBuf>,
     },
+    /// Serve the website locally and reload it when the ADRs change
+    Preview {
+        /// Port to listen on (0 picks a free one)
+        #[arg(long, default_value_t = 4004)]
+        port: u16,
+        /// Open the preview in the default browser
+        #[arg(long)]
+        open: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -43,6 +52,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Init => commands::init::run(root),
         Command::Build { out } => commands::build::run(root, out),
+        Command::Preview { port, open } => commands::preview::run(root, port, open),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

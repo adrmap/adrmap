@@ -1,6 +1,7 @@
-//! Renders a [`Project`] into a static website.
+//! Renders a [`Project`] into a static website, held in memory as a [`Site`].
 //!
-//! Layout of the output directory:
+//! `build` writes the [`Site`] to disk, `preview` serves it over HTTP, so both
+//! show exactly the same pages. Layout:
 //!
 //! ```text
 //! index.html               list of ADRs, newest first
@@ -10,7 +11,8 @@
 //!
 //! Every link is relative, so the site works from `file://` and from any sub-path.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use minijinja::value::{Serde, Value};
@@ -24,20 +26,47 @@ const INDEX: &str = include_str!("../../templates/index.html");
 const ADR: &str = include_str!("../../templates/adr.html");
 const STYLE: &str = include_str!("../../assets/style.css");
 
-/// Writes the site into `out_dir` and returns the number of rendered ADRs.
-pub fn render_site(project: &Project, out_dir: &Path) -> Result<usize> {
+/// The rendered website: file contents by path relative to the site root.
+#[derive(Debug, Default)]
+pub struct Site {
+    pub files: BTreeMap<PathBuf, Vec<u8>>,
+}
+
+impl Site {
+    fn add(&mut self, path: impl Into<PathBuf>, content: impl Into<Vec<u8>>) {
+        self.files.insert(path.into(), content.into());
+    }
+
+    /// Writes every file into `out_dir`.
+    pub fn write_to(&self, out_dir: &Path) -> Result<()> {
+        for (rel, content) in &self.files {
+            let path = out_dir.join(rel);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("cannot create {}", parent.display()))?;
+            }
+            std::fs::write(&path, content)
+                .with_context(|| format!("cannot write {}", path.display()))?;
+        }
+        Ok(())
+    }
+}
+
+/// Renders the whole site into memory.
+pub fn render(project: &Project) -> Result<Site> {
     let env = environment()?;
     let ids: Vec<&str> = project.adrs.iter().map(|a| a.id.as_str()).collect();
     let name = &project.config.project.name;
+    let mut site = Site::default();
 
-    write(&out_dir.join("assets/style.css"), STYLE)?;
+    site.add("assets/style.css", STYLE);
 
     let index = env.get_template("index.html")?.render(context! {
         project_name => name,
         root => Value::from_safe_string(String::new()),
         adrs => Serde(&project.adrs),
     })?;
-    write(&out_dir.join("index.html"), &index)?;
+    site.add("index.html", index);
 
     let template = env.get_template("adr.html")?;
     for adr in &project.adrs {
@@ -50,9 +79,9 @@ pub fn render_site(project: &Project, out_dir: &Path) -> Result<usize> {
                 ids => Serde(&ids),
             })
             .with_context(|| format!("cannot render ADR {}", adr.id))?;
-        write(&out_dir.join("adr").join(&adr.id).join("index.html"), &page)?;
+        site.add(Path::new("adr").join(&adr.id).join("index.html"), page);
     }
-    Ok(project.adrs.len())
+    Ok(site)
 }
 
 fn environment() -> Result<Environment<'static>> {
@@ -71,14 +100,6 @@ fn markdown_to_html(markdown: &str) -> String {
     let mut out = String::new();
     html::push_html(&mut out, Parser::new_ext(markdown, options));
     out
-}
-
-fn write(path: &Path, content: &str) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("cannot create {}", parent.display()))?;
-    }
-    std::fs::write(path, content).with_context(|| format!("cannot write {}", path.display()))
 }
 
 #[cfg(test)]
