@@ -2,6 +2,7 @@ mod adr;
 mod commands;
 mod config;
 mod frontmatter;
+mod markdown;
 mod repo;
 mod site;
 mod slug;

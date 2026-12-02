@@ -1,5 +1,10 @@
 {% extends "layout.html" %}
 {% block title %}{{ adr.title }} – {{ project_name }}{% endblock %}
+{% block head %}
+{%- if has_mermaid %}
+  <script src="{{ root }}assets/mermaid.min.js" defer></script>
+{%- endif %}
+{% endblock %}
 {% block content %}
     <p class="back"><a href="{{ root }}index.html">&larr; Overview</a></p>
     <article class="adr">

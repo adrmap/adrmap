@@ -1,13 +1,98 @@
-// adrmap site script: the mobile menu, client-side navigation and the search.
+// adrmap site script: the mobile menu, client-side navigation, the search and Mermaid diagrams.
 //
 // Every page is a complete HTML document, so all of this is an enhancement: without JavaScript
-// the links are plain navigation. Navigation fetches the target page and swaps the <main>
-// element; from file:// (where fetch does not work) links stay plain navigation.
+// the links are plain navigation and Mermaid blocks show their source. Navigation fetches the
+// target page and swaps the <main> element; from file:// (where fetch does not work) links stay
+// plain navigation.
 //
 // The search runs in the browser: search-index.js (window.ADRMAP_INDEX, generated at build time)
 // is fed to the vendored MiniSearch. Both are plain <script>s, so it works from file:// too.
 (function () {
   "use strict";
+
+  // Pages with a diagram load assets/mermaid.min.js themselves; after client-side navigation to
+  // such a page it is loaded from next to this script.
+  var mermaidSrc = document.currentScript
+    ? document.currentScript.src.replace(/app\.js(\?.*)?$/, "mermaid.min.js")
+    : null;
+  var mermaidLoading = null;
+  var diagramCount = 0;
+
+  function loadMermaid() {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    if (!mermaidLoading) {
+      mermaidLoading = new Promise(function (resolve, reject) {
+        if (!mermaidSrc) return reject(new Error("mermaid.min.js not found"));
+        var script = document.createElement("script");
+        script.src = mermaidSrc;
+        script.onload = function () {
+          resolve(window.mermaid);
+        };
+        script.onerror = reject;
+        document.head.appendChild(script);
+      });
+    }
+    return mermaidLoading;
+  }
+
+  // Replaces each <pre class="mermaid"> (its text is the diagram source) with the diagram. A
+  // diagram that does not parse keeps its source, under an error message.
+  function renderDiagrams() {
+    var blocks = Array.prototype.slice.call(
+      document.querySelectorAll("main pre.mermaid:not([data-processed])")
+    );
+    if (!blocks.length) return;
+    blocks.forEach(function (pre) {
+      pre.setAttribute("data-processed", "true");
+    });
+    loadMermaid()
+      .then(function (mermaid) {
+        mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
+        blocks.forEach(function (pre) {
+          renderDiagram(mermaid, pre);
+        });
+      })
+      .catch(function (err) {
+        blocks.forEach(function (pre) {
+          showDiagramError(pre, err);
+        });
+      });
+  }
+
+  function renderDiagram(mermaid, pre) {
+    var source = pre.textContent;
+    var id = "adrmap-mermaid-" + ++diagramCount;
+    Promise.resolve()
+      .then(function () {
+        return mermaid.parse(source);
+      })
+      .then(function () {
+        return mermaid.render(id, source);
+      })
+      .then(function (result) {
+        var figure = document.createElement("div");
+        figure.className = "mermaid-diagram";
+        figure.innerHTML = result.svg;
+        if (pre.parentNode) pre.parentNode.replaceChild(figure, pre);
+      })
+      .catch(function (err) {
+        // A failed render can leave its scratch element behind.
+        var stray = document.getElementById("d" + id);
+        if (stray) stray.remove();
+        showDiagramError(pre, err);
+      });
+  }
+
+  function showDiagramError(pre, err) {
+    if (!pre.parentNode) return;
+    pre.classList.add("mermaid-error");
+    var message = document.createElement("p");
+    message.className = "mermaid-error-message";
+    message.setAttribute("role", "alert");
+    message.textContent =
+      "Mermaid diagram error: " + ((err && err.message) || String(err || "unknown error"));
+    pre.parentNode.insertBefore(message, pre);
+  }
 
   // Loaded in <head>: lets the CSS collapse the sidebar before the first paint.
   document.documentElement.classList.add("js");
@@ -90,6 +175,7 @@
         shownPath = pagePath(shown);
         document.querySelector("main").innerHTML = main.innerHTML;
         document.title = doc.title;
+        renderDiagrams();
         markActive(shown);
         setMenu(false);
         if (shown.hash) {
@@ -229,6 +315,7 @@
         setMenu(toggle.getAttribute("aria-expanded") !== "true");
       });
     }
+    renderDiagrams();
     if (!canFetch) return;
 
     // The header and the sidebar stay while the URL changes: make their links absolute.

@@ -23,6 +23,21 @@
   --status-deprecated-bg: #fff8c5;
   --status-superseded: #6e40c9;
   --status-superseded-bg: #fbefff;
+
+  /* Syntax highlighting: the colour per token kind (dark mode overrides these). */
+  --hl-comment: #59636e;
+  --hl-keyword: #cf222e;
+  --hl-string: #0a3069;
+  --hl-constant: #0550ae;
+  --hl-function: #6639ba;
+  --hl-type: #953800;
+  --hl-tag: #116329;
+  --hl-variable: #953800;
+  --hl-invalid: #82071e;
+
+  /* Mermaid diagram errors. */
+  --error: #a40e26;
+  --error-bg: #ffebe9;
 }
 
 * { box-sizing: border-box; }
@@ -194,6 +209,51 @@ main:focus { outline: none; }
 .adr-body th, .adr-body td { border: 1px solid var(--border); padding: 0.3rem 0.6rem; }
 .adr-body blockquote { margin: 0; padding-left: 1rem; border-left: 4px solid var(--border); color: var(--muted); }
 .adr-body img { max-width: 100%; }
+.adr-body li:has(> input[type="checkbox"]:first-child) { list-style: none; }
+.adr-body li > input[type="checkbox"]:first-child { margin: 0 0.4em 0 -1.4em; }
+.adr-body .footnote-definition { font-size: 0.875em; color: var(--muted); }
+.adr-body .footnote-definition p { display: inline; }
+
+/* Code highlighted at build time: syntect's scope names as `hl-*` classes. */
+.highlight .hl-comment { color: var(--hl-comment); font-style: italic; }
+.highlight .hl-string { color: var(--hl-string); }
+.highlight .hl-constant,
+.highlight .hl-support.hl-constant { color: var(--hl-constant); }
+.highlight .hl-keyword,
+.highlight .hl-storage { color: var(--hl-keyword); }
+.highlight .hl-entity.hl-name.hl-function,
+.highlight .hl-support.hl-function,
+.highlight .hl-support.hl-macro { color: var(--hl-function); }
+.highlight .hl-entity.hl-name.hl-type,
+.highlight .hl-entity.hl-name.hl-class,
+.highlight .hl-entity.hl-name.hl-struct,
+.highlight .hl-entity.hl-name.hl-enum,
+.highlight .hl-entity.hl-name.hl-trait,
+.highlight .hl-support.hl-type,
+.highlight .hl-support.hl-class { color: var(--hl-type); }
+.highlight .hl-entity.hl-name.hl-tag { color: var(--hl-tag); }
+.highlight .hl-entity.hl-other.hl-attribute-name,
+.highlight .hl-variable.hl-parameter,
+.highlight .hl-variable.hl-other.hl-member { color: var(--hl-variable); }
+.highlight .hl-string .hl-constant.hl-character.hl-escape { color: var(--hl-constant); }
+.highlight .hl-invalid { color: var(--hl-invalid); }
+.highlight .hl-markup.hl-heading { color: var(--hl-constant); font-weight: 600; }
+.highlight .hl-markup.hl-bold { font-weight: 600; }
+.highlight .hl-markup.hl-italic { font-style: italic; }
+
+/* Mermaid: the source until app.js replaces it with the diagram. */
+.mermaid-diagram { margin: 1rem 0; overflow-x: auto; text-align: center; }
+.mermaid-diagram svg { max-width: 100%; height: auto; }
+.adr-body pre.mermaid-error { border-left: 4px solid var(--error); }
+.mermaid-error-message {
+  margin: 1rem 0 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.25rem;
+  background: var(--error-bg);
+  color: var(--error);
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+}
 
 .empty { color: var(--muted); }
 

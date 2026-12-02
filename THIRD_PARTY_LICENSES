@@ -1,6 +1,10 @@
 Third-party software embedded in adrmap
 =======================================
 
+Besides its Rust crate dependencies (see Cargo.lock), the adrmap binary embeds the following
+assets.
+
+--------------------------------------------------------------------------------
 MiniSearch 7.2.0 (assets/vendor/minisearch.js), https://github.com/lucaong/minisearch
 Embedded into every generated site for the client-side search.
 
@@ -13,3 +17,40 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+Mermaid 12.4.1 (assets/vendor/mermaid.min.js)
+https://github.com/mermaid-js/mermaid
+Copied unmodified from the npm package `mermaid@12.4.1` (dist/mermaid.min.js; tarball SHA-1
+989d060cb9715fed849a74ad550911519300fcc5). The licence notices of the libraries bundled into it
+are kept in the file itself.
+
+The MIT License (MIT)
+
+Copyright (c) 2014 - 2022 Knut Sveidqvist
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+Syntax definitions for code highlighting
+Embedded through the `two-face` crate (MIT OR Apache-2.0, https://github.com/CosmicHorrorDev/two-face),
+which packages the syntax definitions of `bat` (https://github.com/sharkdp/bat) for the `syntect`
+crate (MIT, https://github.com/trishume/syntect). Each syntax definition keeps the licence of its
+upstream project; the list is in bat's repository (assets/syntaxes and
+assets/acknowledgements.bin).

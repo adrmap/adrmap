@@ -57,14 +57,14 @@ jobs:
         shell: bash
         run: |
           mkdir -p pkg dist
-          cp target/${{ matrix.target }}/release/adrmap README.md LICENSE pkg/
-          tar -czf dist/adrmap-${{ matrix.target }}.tar.gz -C pkg adrmap README.md LICENSE
+          cp target/${{ matrix.target }}/release/adrmap README.md LICENSE THIRD_PARTY_LICENSES pkg/
+          tar -czf dist/adrmap-${{ matrix.target }}.tar.gz -C pkg adrmap README.md LICENSE THIRD_PARTY_LICENSES
       - name: Package (zip)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force pkg, dist | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/adrmap.exe, README.md, LICENSE pkg/
+          Copy-Item target/${{ matrix.target }}/release/adrmap.exe, README.md, LICENSE, THIRD_PARTY_LICENSES pkg/
           Compress-Archive -Path pkg/* -DestinationPath dist/adrmap-${{ matrix.target }}.zip
       - uses: actions/upload-artifact@v4
         with:
