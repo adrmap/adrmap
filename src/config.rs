@@ -1,9 +1,11 @@
 //! `adrmap.toml`, the project configuration in the repository root.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
+
+use crate::validate::{display_path, Diagnostic};
 
 pub const CONFIG_FILE: &str = "adrmap.toml";
 
@@ -13,6 +15,8 @@ pub struct Config {
     pub project: ProjectConfig,
     pub adr: AdrConfig,
     pub build: BuildConfig,
+    #[serde(skip_serializing_if = "ThemeConfig::is_unset")]
+    pub theme: ThemeConfig,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -20,6 +24,27 @@ pub struct Config {
 pub struct ProjectConfig {
     /// Shown as the site title. Empty means the name of the project directory.
     pub name: String,
+    /// An image shown in the header, relative to the project root; copied into the site.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo: Option<PathBuf>,
+    /// The browser tab icon, relative to the project root. Unset means the logo, or the built-in
+    /// adrmap icon without a logo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favicon: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ThemeConfig {
+    /// The accent colour of links and highlights, `#rgb` or `#rrggbb`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary_color: Option<String>,
+}
+
+impl ThemeConfig {
+    fn is_unset(&self) -> bool {
+        *self == ThemeConfig::default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -63,6 +88,7 @@ impl Config {
         Config {
             project: ProjectConfig {
                 name: name.to_string(),
+                ..ProjectConfig::default()
             },
             ..Config::default()
         }
@@ -89,6 +115,48 @@ impl Config {
     pub fn to_toml(&self) -> Result<String> {
         Ok(toml::to_string(self)?)
     }
+
+    /// The problems of the theming keys: a logo or favicon that does not exist, an invalid
+    /// colour. Errors of `adrmap.toml` (in `root`), like the ADR errors: `build` fails on them,
+    /// `preview` shows them and leaves the broken setting out.
+    pub fn diagnostics(&self, root: &Path) -> Vec<Diagnostic> {
+        let file = root.join(CONFIG_FILE);
+        let mut out = Vec::new();
+        let images = [
+            ("project.logo", &self.project.logo),
+            ("project.favicon", &self.project.favicon),
+        ];
+        for (key, path) in images {
+            if let Some(path) = path {
+                if !root.join(path).is_file() {
+                    out.push(Diagnostic::error(
+                        &file,
+                        None,
+                        format!("{key}: file not found: {}", display_path(path)),
+                    ));
+                }
+            }
+        }
+        if let Some(color) = &self.theme.primary_color {
+            if !is_hex_color(color) {
+                out.push(Diagnostic::error(
+                    &file,
+                    None,
+                    format!(
+                        "theme.primary_color: invalid colour {color:?} (expected #rgb or #rrggbb)"
+                    ),
+                ));
+            }
+        }
+        out
+    }
+}
+
+/// `#rgb` or `#rrggbb`.
+pub fn is_hex_color(color: &str) -> bool {
+    color
+        .strip_prefix('#')
+        .is_some_and(|hex| matches!(hex.len(), 3 | 6) && hex.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 #[cfg(test)]
@@ -124,5 +192,68 @@ mod tests {
         assert_eq!(config.adr.template.as_deref(), Some("nygard"));
         assert_eq!(config.adr.dirs, ["docs/adr"]);
         assert!(!Config::new("x").to_toml().unwrap().contains("template"));
+    }
+
+    #[test]
+    fn theming_keys() {
+        let config = Config::parse(
+            "[project]\nname = \"Acme Platform\"\nlogo = \"docs/logo.svg\"\nfavicon = \"docs/icon.png\"\n\
+             [theme]\nprimary_color = \"#e4572e\"\n",
+        )
+        .unwrap();
+        assert_eq!(config.project.name, "Acme Platform");
+        assert_eq!(config.project.logo, Some(PathBuf::from("docs/logo.svg")));
+        assert_eq!(config.project.favicon, Some(PathBuf::from("docs/icon.png")));
+        assert_eq!(config.theme.primary_color.as_deref(), Some("#e4572e"));
+        assert_eq!(Config::parse(&config.to_toml().unwrap()).unwrap(), config);
+        // Unset keys stay out of a new adrmap.toml.
+        let fresh = Config::new("x").to_toml().unwrap();
+        assert!(
+            !fresh.contains("logo") && !fresh.contains("[theme]"),
+            "{fresh}"
+        );
+    }
+
+    #[test]
+    fn hex_colors() {
+        for ok in ["#e4572e", "#E4572E", "#fff"] {
+            assert!(is_hex_color(ok), "{ok}");
+        }
+        for bad in ["e4572e", "#e4572", "#ggg", "orange", "#fff;}", ""] {
+            assert!(!is_hex_color(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn theming_diagnostics() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("docs")).unwrap();
+        std::fs::write(tmp.path().join("docs/logo.svg"), "<svg/>").unwrap();
+        let ok = Config::parse(
+            "[project]\nlogo = \"docs/logo.svg\"\n[theme]\nprimary_color = \"#abc\"\n",
+        );
+        assert_eq!(ok.unwrap().diagnostics(tmp.path()), []);
+
+        let bad = Config::parse(
+            "[project]\nlogo = \"docs/nincs.svg\"\nfavicon = \"x.ico\"\n[theme]\nprimary_color = \"orange\"\n",
+        )
+        .unwrap();
+        let shown: Vec<String> = bad
+            .diagnostics(tmp.path())
+            .into_iter()
+            .map(|d| {
+                assert!(d.is_error());
+                assert_eq!(d.path, tmp.path().join(CONFIG_FILE));
+                d.message
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "project.logo: file not found: docs/nincs.svg",
+                "project.favicon: file not found: x.ico",
+                "theme.primary_color: invalid colour \"orange\" (expected #rgb or #rrggbb)",
+            ]
+        );
     }
 }

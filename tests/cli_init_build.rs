@@ -124,7 +124,9 @@ fn build_renders_index_and_adr_pages() {
     for html in [&index, &page] {
         assert!(!html.contains("http://"), "external http reference");
         assert!(html.contains("<script src=\""), "site script expected");
-        assert!(!html.contains("<script>"), "no inline scripts expected");
+        // The only inline script sets the saved light/dark theme before the first paint.
+        assert_eq!(html.matches("<script>").count(), 1, "one inline script");
+        assert!(html.contains("localStorage.getItem(\"adrmap-theme\")"));
         assert!(!html.contains("__adrmap/events"), "preview reload script");
         assert!(!html.contains("cdn"), "CDN reference");
     }
