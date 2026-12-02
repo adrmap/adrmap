@@ -271,7 +271,7 @@ fn yaml_inline(value: &Value) -> String {
 }
 
 /// Splits `---\n<yaml>---\n<body>` into the YAML and the body. Handles CRLF and a BOM.
-fn split_frontmatter(src: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_frontmatter(src: &str) -> Option<(&str, &str)> {
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     let mut lines = src.split_inclusive('\n');
     let first = lines.next()?;

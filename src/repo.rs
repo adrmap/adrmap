@@ -45,12 +45,17 @@ impl Project {
         let mut adrs: Vec<Adr> = Vec::new();
         let mut diagnostics = Vec::new();
         let mut seen: HashMap<String, PathBuf> = HashMap::new();
+        // The configured template file is not an ADR, wherever it is.
+        let template = config.adr.template.as_ref().map(|t| root.join(t));
         let mut assets = Vec::new();
         let out_dir = root.join(&config.build.out_dir);
         for dir in &config.adr.dirs {
             let dir = root.join(dir);
             collect_assets(&dir, Path::new(""), &out_dir, &mut assets)?;
             for path in adr_files(&dir)? {
+                if template.as_deref().is_some_and(|t| same_file(t, &path)) {
+                    continue;
+                }
                 let src = match std::fs::read_to_string(&path) {
                     Ok(src) => src,
                     Err(err) => {
@@ -187,6 +192,13 @@ fn adr_files(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
 /// Adds the attachments under `dir` (`rel` below the ADR directory) to `assets`: every file but
 /// Markdown and hidden ones (`.DS_Store`, `.git/`), and nothing from the site's own output.
 fn collect_assets(
@@ -277,6 +289,23 @@ mod tests {
         assert_eq!(project.config.project.name, "demo");
         let ids: Vec<_> = project.adrs.iter().map(|a| a.id.as_str()).collect();
         assert_eq!(ids, ["20261201-new", "20260101-old"]);
+    }
+
+    #[test]
+    fn skips_the_configured_template_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(
+            &root.join("adrmap.toml"),
+            "[adr]\ntemplate = \"./docs/adr/my-template.md\"\n",
+        );
+        let dir = root.join("docs/adr");
+        write(&dir.join("20260101-ok.md"), &adr("Ok", "2026-01-01"));
+        write(&dir.join("my-template.md"), "# {{ title }}\n");
+
+        let loaded = Project::load(root).unwrap();
+        assert_eq!(loaded.diagnostics, []);
+        assert_eq!(loaded.project.adrs.len(), 1);
     }
 
     #[test]

@@ -97,7 +97,7 @@ adrmap new "Use Postgres" --status proposed --tags db
 # docs/adr/20261201-use-postgres.md
 ```
 
-`adrmap new` writes a new ADR from the built-in [MADR](https://adr.github.io/madr/)-style template
+`adrmap new` writes a new ADR from a template (default: [MADR](https://adr.github.io/madr/), see [Templates](#templates))
 and prints only its path, so it is easy to script (e.g. `$EDITOR "$(adrmap new "Use Postgres")"`).
 
 - The file name is today's date plus a slug of the title: lowercase ASCII, accents transliterated,
@@ -107,9 +107,10 @@ and prints only its path, so it is easy to script (e.g. `$EDITOR "$(adrmap new "
 - `--tags a,b` and `--deciders "Alice,Bob Smith"`: comma-separated lists.
 - `--date YYYY-MM-DD`: the decision date, default today.
 - `--dir <dir>`: the ADR directory, default the first of `adr.dirs` in `adrmap.toml`.
+- `--template <madr|nygard|path>`: the template, default `adr.template` in `adrmap.toml`, else `madr`.
 - `--edit` / `--no-edit`: open (or don't open) the new file in your editor. With a title the
   default is not to open it.
-- `--supersedes <adr>`: an older ADR this one replaces (see below); repeat it for several.
+- `--supersedes <adr>`: an older ADR this one replaces (see [Status and supersede](#status-and-supersede)); repeat it for several.
 
 Run `adrmap new` **without a title** in a terminal and it asks for the fields instead: title
 (required), status (pick from a list, default `draft`), tags and deciders (comma-separated,
@@ -121,6 +122,52 @@ waits for input.
 The editor is `$VISUAL`, else `$EDITOR`, else `vi` (`notepad` on Windows). It may have arguments,
 e.g. `export EDITOR="code --wait"` (an editor that returns at once, like plain `code`, needs its
 wait flag). If the editor exits with an error, adrmap prints a warning and keeps the file.
+
+### Templates
+
+```sh
+adrmap templates
+# madr (default)
+# nygard
+# docs/adr/template.md
+```
+
+- `madr`: [MADR](https://adr.github.io/madr/): Context and Problem Statement, Decision Drivers,
+  Considered Options, Decision Outcome (Consequences, Confirmation), Pros and Cons of the Options, More Information.
+- `nygard`: [Michael Nygard's](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions)
+  Context, Decision, Status, Consequences (the status itself is the `status` field of the frontmatter).
+- Your own: any Markdown file, given by its path relative to the repository root.
+
+Set the project default in `adrmap.toml` (`adrmap init --template nygard` does this, and writes the first ADR with it too):
+
+```toml
+[adr]
+template = "docs/adr/template.md"   # or "madr", "nygard"
+```
+
+A template is only the body of the ADR: the frontmatter is always generated from the flags (or answers)
+(a frontmatter in the template file is dropped). The body is a [minijinja](https://docs.rs/minijinja)
+(Jinja2) template with these variables:
+
+| Variable | Value |
+| --- | --- |
+| `{{ title }}` | the title, e.g. `Use Kafka` |
+| `{{ date }}` | the date, `YYYY-MM-DD` |
+| `{{ status }}` | the status, e.g. `draft` |
+| `{{ tags }}`, `{{ deciders }}` | lists, e.g. `{{ tags \| join(", ") }}` |
+
+For example `docs/adr/template.md`:
+
+```markdown
+# {{ title }}
+
+## Why
+
+## What we decided
+```
+
+The template file is never treated as an ADR: neither `template.md` in an ADR directory,
+nor the file named in `adr.template`.
 
 ## Status and supersede
 
@@ -234,7 +281,7 @@ supersedes: [20261101-use-mysql]  # optional, ids of older ADRs
 ...
 ```
 
-`README.md` and `template.md` in an ADR directory are not treated as ADRs.
+`README.md`, `template.md` and the file in `adr.template` are not treated as ADRs.
 
 ### Markdown
 
@@ -322,6 +369,7 @@ name = "my-project"     # site title, defaults to the directory name
 
 [adr]
 dirs = ["docs/adr"]     # ADR directories, relative to the repository root
+template = "madr"       # template of new ADRs: madr | nygard | path of a file
 
 [build]
 out_dir = ".adrmap/out" # where `adrmap build` writes the site

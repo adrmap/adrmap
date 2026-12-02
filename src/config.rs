@@ -27,12 +27,17 @@ pub struct ProjectConfig {
 pub struct AdrConfig {
     /// ADR directories, relative to the project root.
     pub dirs: Vec<String>,
+    /// The template of new ADRs: `madr`, `nygard` or a file path relative to the
+    /// project root. Unset means `madr`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 impl Default for AdrConfig {
     fn default() -> Self {
         AdrConfig {
             dirs: vec!["docs/adr".to_string()],
+            template: None,
         }
     }
 }
@@ -111,5 +116,13 @@ mod tests {
         let config = Config::parse("[project]\nname = \"x\"\n[build]\n").unwrap();
         assert_eq!(config.project.name, "x");
         assert_eq!(config.build.out_dir, ".adrmap/out");
+    }
+
+    #[test]
+    fn template_is_optional() {
+        let config = Config::parse("[adr]\ntemplate = \"nygard\"\n").unwrap();
+        assert_eq!(config.adr.template.as_deref(), Some("nygard"));
+        assert_eq!(config.adr.dirs, ["docs/adr"]);
+        assert!(!Config::new("x").to_toml().unwrap().contains("template"));
     }
 }
