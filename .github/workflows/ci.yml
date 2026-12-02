@@ -32,3 +32,59 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: cargo test
         run: cargo test --locked
+
+  # PRD success criteria as gates: the Linux release binary is ≤ 20 MB and builds 100 ADRs in ≤ 1 s.
+  release-gates:
+    name: Release size & speed gates
+    runs-on: ubuntu-latest
+    env:
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Release build (same as release.yml)
+        run: cargo build --release --locked --target "$TARGET"
+      - name: Binary size ≤ 20 MB
+        run: |
+          size=$(stat -c %s "target/$TARGET/release/adrmap")
+          limit=20000000
+          mb=$(awk -v s="$size" 'BEGIN { printf "%.1f", s / 1000000 }')
+          if [ "$size" -gt "$limit" ]; then
+            echo "::error::release binary is ${mb} MB > 20 MB"
+            exit 1
+          fi
+          echo "release binary: ${mb} MB ≤ 20 MB" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 100 ADR build ≤ 1 s
+        shell: bash # pipefail: a failing gate must not be hidden by tee
+        run: |
+          ADRMAP_BIN="target/$TARGET/release/adrmap" \
+            cargo test --release --locked --test perf -- --ignored --nocapture | tee perf.log
+          grep "ADR build:" perf.log | sed 's/ (.*//' >> "$GITHUB_STEP_SUMMARY"
+      - name: shellcheck
+        run: shellcheck install.sh scripts/test-install.sh
+      - name: install.sh against the built binary
+        run: scripts/test-install.sh "target/$TARGET/release/adrmap"
+
+  install-scripts:
+    name: Install scripts (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: install.sh
+        if: runner.os == 'macOS'
+        run: scripts/test-install.sh target/release/adrmap
+      - name: install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-install.ps1 target/release/adrmap.exe
