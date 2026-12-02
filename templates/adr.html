@@ -3,6 +3,11 @@
 {% block content %}
     <p class="back"><a href="{{ root }}index.html">&larr; Overview</a></p>
     <article class="adr">
+{% if adr.status == "superseded" or superseded_by %}
+      <p class="superseded-banner" role="note">
+        {% if superseded_by %}Superseded by {% for l in superseded_by %}<a href="../{{ l.id }}/index.html">{{ l.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.{% else %}This decision has been superseded.{% endif %}
+      </p>
+{% endif %}
       <h1>{{ adr.title }}</h1>
       <dl class="adr-metadata">
         <dt>Status</dt>
@@ -17,9 +22,13 @@
         <dt>Tags</dt>
         <dd>{% for tag in adr.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</dd>
 {% endif %}
-{% if adr.supersedes %}
+{% if supersedes %}
         <dt>Supersedes</dt>
-        <dd>{% for id in adr.supersedes %}{% if id in ids %}<a href="../{{ id }}/index.html">{{ id }}</a>{% else %}{{ id }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+        <dd>{% for l in supersedes %}{% if l.exists %}<a href="../{{ l.id }}/index.html">{{ l.title }}</a>{% else %}{{ l.id }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+{% endif %}
+{% if superseded_by %}
+        <dt>Superseded by</dt>
+        <dd>{% for l in superseded_by %}<a href="../{{ l.id }}/index.html">{{ l.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
 {% endif %}
       </dl>
       <div class="adr-body">
