@@ -9,8 +9,8 @@ use crate::adr::Adr;
 use crate::config::Config;
 use crate::validate::{display_path, validate, Diagnostic};
 
-/// Markdown files in an ADR directory that are not ADRs.
-const IGNORED_FILES: &[&str] = &["readme.md", "template.md"];
+/// Markdown files in an ADR directory that are not ADRs (index.md: the log4brains home page).
+const IGNORED_FILES: &[&str] = &["readme.md", "template.md", "index.md"];
 
 #[derive(Debug)]
 pub struct Project {
@@ -43,7 +43,11 @@ impl Project {
         }
 
         let mut adrs: Vec<Adr> = Vec::new();
-        let mut diagnostics = Vec::new();
+        let mut diagnostics = config.diagnostics(root);
+        // From here on relative to the working directory, like the ADR paths.
+        for image in [&mut config.project.logo, &mut config.project.favicon] {
+            *image = image.as_ref().map(|p| root.join(p));
+        }
         let mut seen: HashMap<String, PathBuf> = HashMap::new();
         // The configured template file is not an ADR, wherever it is.
         let template = config.adr.template.as_ref().map(|t| root.join(t));
@@ -173,7 +177,7 @@ pub fn relative<'a>(root: &Path, path: &'a Path) -> &'a Path {
     path.strip_prefix(root).unwrap_or(path)
 }
 
-/// The `*.md` files of an ADR directory, sorted, without README.md and template.md.
+/// The `*.md` files of an ADR directory, sorted, without README.md, template.md and index.md.
 fn adr_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = std::fs::read_dir(dir)
         .with_context(|| format!("cannot read ADR directory {}", dir.display()))?;

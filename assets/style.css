@@ -1,9 +1,14 @@
+/* Every colour is a variable. Light is the default; dark applies when the system prefers it and the
+   reader did not pick light with the theme switch, or when they picked dark (`data-theme`, set by
+   the inline script in the <head> before this file loads, so there is no flash). */
 :root {
+  color-scheme: light;
   --fg: #1f2328;
   --muted: #59636e;
   --bg: #ffffff;
   --border: #d1d9e0;
-  --accent: #0969da;
+  /* --primary is `[theme] primary_color` of adrmap.toml, when set. */
+  --accent: var(--primary, #0969da);
   --code-bg: #f6f8fa;
   --sidebar-bg: #f6f8fa;
   --active-bg: #e6eaef;
@@ -38,6 +43,91 @@
   /* Mermaid diagram errors. */
   --error: #a40e26;
   --error-bg: #ffebe9;
+
+  /* The problems banner of preview. */
+  --warn: #3b2300;
+  --warn-bg: #fff8c5;
+  --warn-border: #d4a72c;
+}
+
+/* The dark palette, twice: once for the system preference, once for an explicit choice. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --fg: #e6edf3;
+    --muted: #9198a1;
+    --bg: #0d1117;
+    --border: #3d444d;
+    --accent: var(--primary, #4493f8);
+    --code-bg: #151b23;
+    --sidebar-bg: #151b23;
+    --active-bg: #262c36;
+    --mark-bg: #5c4400;
+    --status-draft: #d1d7e0;
+    --status-draft-bg: #2f3742;
+    --status-proposed: #79c0ff;
+    --status-proposed-bg: #0c2d6b;
+    --status-accepted: #7ee787;
+    --status-accepted-bg: #0f3a1d;
+    --status-rejected: #ffa198;
+    --status-rejected-bg: #5d0f12;
+    --status-deprecated: #e3b341;
+    --status-deprecated-bg: #3b2a05;
+    --status-superseded: #d2a8ff;
+    --status-superseded-bg: #3c1e70;
+    --hl-comment: #9198a1;
+    --hl-keyword: #ff7b72;
+    --hl-string: #a5d6ff;
+    --hl-constant: #79c0ff;
+    --hl-function: #d2a8ff;
+    --hl-type: #ffa657;
+    --hl-tag: #7ee787;
+    --hl-variable: #ffa657;
+    --hl-invalid: #ffa198;
+    --error: #ffa198;
+    --error-bg: #3c1618;
+    --warn: #f2cc60;
+    --warn-bg: #2e2511;
+    --warn-border: #9e6a03;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --fg: #e6edf3;
+  --muted: #9198a1;
+  --bg: #0d1117;
+  --border: #3d444d;
+  --accent: var(--primary, #4493f8);
+  --code-bg: #151b23;
+  --sidebar-bg: #151b23;
+  --active-bg: #262c36;
+  --mark-bg: #5c4400;
+  --status-draft: #d1d7e0;
+  --status-draft-bg: #2f3742;
+  --status-proposed: #79c0ff;
+  --status-proposed-bg: #0c2d6b;
+  --status-accepted: #7ee787;
+  --status-accepted-bg: #0f3a1d;
+  --status-rejected: #ffa198;
+  --status-rejected-bg: #5d0f12;
+  --status-deprecated: #e3b341;
+  --status-deprecated-bg: #3b2a05;
+  --status-superseded: #d2a8ff;
+  --status-superseded-bg: #3c1e70;
+  --hl-comment: #9198a1;
+  --hl-keyword: #ff7b72;
+  --hl-string: #a5d6ff;
+  --hl-constant: #79c0ff;
+  --hl-function: #d2a8ff;
+  --hl-type: #ffa657;
+  --hl-tag: #7ee787;
+  --hl-variable: #ffa657;
+  --hl-invalid: #ffa198;
+  --error: #ffa198;
+  --error-bg: #3c1618;
+  --warn: #f2cc60;
+  --warn-bg: #2e2511;
+  --warn-border: #9e6a03;
 }
 
 * { box-sizing: border-box; }
@@ -55,13 +145,34 @@ a:hover { text-decoration: underline; }
 .site-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.75rem;
   padding: 1rem 1.5rem;
   border-bottom: 1px solid var(--border);
 }
-.site-title { font-weight: 600; font-size: 1.25rem; color: var(--fg); }
+.site-title { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; font-size: 1.25rem; color: var(--fg); }
+.site-logo { display: block; height: 2rem; width: auto; max-width: 10rem; }
 .site-subtitle { color: var(--muted); }
+
+/* Light / dark / system; shown by app.js. */
+.theme-switch { margin-left: auto; }
+.theme-select {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.875rem;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 
 /* The menu button only exists on narrow screens with JavaScript (app.js adds .js). */
 .nav-toggle {
@@ -316,9 +427,9 @@ main:focus { outline: none; }
 /* Preview only: problems found in the ADRs. */
 .problems {
   padding: 0.75rem 1.5rem;
-  background: #fff8c5;
-  border-bottom: 1px solid #d4a72c;
-  color: #3b2300;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-border);
+  color: var(--warn);
 }
 .problems ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
 .problems code { font-size: 0.875rem; white-space: pre-wrap; word-break: break-word; }

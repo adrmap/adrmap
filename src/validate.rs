@@ -47,6 +47,11 @@ impl Diagnostic {
     pub fn is_error(&self) -> bool {
         self.severity == Severity::Error
     }
+
+    /// An error that leaves an ADR out of the preview (not one of `adrmap.toml`).
+    pub fn is_adr_error(&self) -> bool {
+        self.is_error() && self.path != Path::new(crate::config::CONFIG_FILE)
+    }
 }
 
 /// `path:line: message` for errors, `path: warning: message` for warnings.

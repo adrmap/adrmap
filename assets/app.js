@@ -1,5 +1,5 @@
-// adrmap site script: the mobile menu, client-side navigation, the search, the metadata filters
-// and Mermaid diagrams.
+// adrmap site script: the mobile menu, client-side navigation, the search, the metadata filters,
+// Mermaid diagrams and the light/dark theme switch.
 //
 // Every page is a complete HTML document, so all of this is an enhancement: without JavaScript
 // the links are plain navigation and Mermaid blocks show their source. Navigation fetches the
@@ -22,6 +22,66 @@
     : null;
   var mermaidLoading = null;
   var diagramCount = 0;
+
+  // The theme: "light" or "dark" saved in localStorage (the inline script in the <head> applies it
+  // as data-theme before the first paint), or "system" (nothing saved): follow the OS setting.
+  var THEME_KEY = "adrmap-theme";
+  var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+  function savedTheme() {
+    try {
+      var theme = localStorage.getItem(THEME_KEY);
+      return theme === "light" || theme === "dark" ? theme : "system";
+    } catch (e) {
+      return "system";
+    }
+  }
+
+  function isDark() {
+    var theme = document.documentElement.getAttribute("data-theme");
+    if (theme) return theme === "dark";
+    return !!(darkQuery && darkQuery.matches);
+  }
+
+  function setTheme(theme) {
+    var root = document.documentElement;
+    try {
+      if (theme === "system") localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, theme);
+    } catch (e) {
+      // Storage blocked: the choice still applies to this page.
+    }
+    if (theme === "system") root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", theme);
+    rerenderDiagrams();
+  }
+
+  function initThemeSwitch() {
+    var select = document.getElementById("theme");
+    if (!select) return;
+    select.value = savedTheme();
+    select.addEventListener("change", function () {
+      setTheme(select.value);
+    });
+    select.parentNode.hidden = false;
+    // The OS switched between light and dark: diagrams follow when the reader chose "system".
+    if (darkQuery && darkQuery.addEventListener) {
+      darkQuery.addEventListener("change", function () {
+        if (!document.documentElement.hasAttribute("data-theme")) rerenderDiagrams();
+      });
+    }
+  }
+
+  // Mermaid draws its colours into the SVG: after a theme change, draw the diagrams again.
+  function rerenderDiagrams() {
+    document.querySelectorAll("main .mermaid-diagram[data-source]").forEach(function (figure) {
+      var pre = document.createElement("pre");
+      pre.className = "mermaid";
+      pre.textContent = figure.getAttribute("data-source");
+      figure.parentNode.replaceChild(pre, figure);
+    });
+    renderDiagrams();
+  }
 
   function loadMermaid() {
     if (window.mermaid) return Promise.resolve(window.mermaid);
@@ -52,7 +112,11 @@
     });
     loadMermaid()
       .then(function (mermaid) {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: isDark() ? "dark" : "default",
+        });
         blocks.forEach(function (pre) {
           renderDiagram(mermaid, pre);
         });
@@ -77,6 +141,7 @@
       .then(function (result) {
         var figure = document.createElement("div");
         figure.className = "mermaid-diagram";
+        figure.setAttribute("data-source", source);
         figure.innerHTML = result.svg;
         if (pre.parentNode) pre.parentNode.replaceChild(figure, pre);
       })
@@ -502,6 +567,7 @@
   }
 
   function init() {
+    initThemeSwitch();
     initSearch();
     initFilters();
     var toggle = document.querySelector(".nav-toggle");
