@@ -108,6 +108,7 @@ and prints only its path, so it is easy to script (e.g. `$EDITOR "$(adrmap new "
 - `--date YYYY-MM-DD`: the decision date, default today.
 - `--dir <dir>`: the ADR directory, default the first of `adr.dirs` in `adrmap.toml`.
 - `--template <madr|nygard|path>`: the template, default `adr.template` in `adrmap.toml`, else `madr`.
+- `--supersedes <adr>`: an older ADR this one replaces (see [Status and supersede](#status-and-supersede)); repeat it for several.
 
 ### Templates
 
@@ -154,6 +155,40 @@ For example `docs/adr/template.md`:
 
 The template file is never treated as an ADR: neither `template.md` in an ADR directory,
 nor the file named in `adr.template`.
+
+## Status and supersede
+
+Every ADR has one of six statuses, a fixed list:
+
+| Status       | Meaning                                              |
+|--------------|------------------------------------------------------|
+| `draft`      | being written, not up for discussion yet             |
+| `proposed`   | up for review                                        |
+| `accepted`   | decided, in force                                    |
+| `rejected`   | considered and turned down                           |
+| `deprecated` | no longer in force, nothing replaces it              |
+| `superseded` | replaced by a newer ADR                              |
+
+Any status can change to any other one.
+
+```sh
+adrmap status use-postgres accepted        # sets `status: accepted`
+adrmap supersede use-mysql use-postgres    # Use Postgres supersedes Use MySQL
+adrmap new "Use CockroachDB" --supersedes use-postgres
+```
+
+- `adrmap status <adr> <status>` changes only the `status:` line of the frontmatter. The body,
+  the other fields, their order and comments stay byte for byte as they were.
+- `adrmap supersede <old> <new>` adds the id of `<old>` to the `supersedes` list of `<new>`
+  (a `[a, b]` list stays a `[a, b]` list, a `- a` list gets a new `- …` line) and sets the status of
+  `<old>` to `superseded`. Running it again changes nothing; an ADR cannot supersede itself.
+- `adrmap new … --supersedes <adr>` does the same while creating the new ADR.
+
+An `<adr>` is its id (`20261101-use-mysql`), its slug (`use-mysql`), any unique part of the id
+(`mysql`) or the path of its file. If several ADRs match, the command fails and lists them.
+
+On the website a superseded ADR has a banner on top, "Superseded by Use Postgres", linking to its
+replacement, and both ADRs link to each other under *Supersedes* and *Superseded by*.
 
 ## The website
 

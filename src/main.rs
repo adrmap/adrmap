@@ -1,6 +1,7 @@
 mod adr;
 mod commands;
 mod config;
+mod frontmatter;
 mod repo;
 mod site;
 mod slug;
@@ -55,6 +56,20 @@ enum Command {
     New(commands::new::NewArgs),
     /// List the ADR templates: the built-in ones and the project's own
     Templates,
+    /// Set the status of an ADR (draft | proposed | accepted | rejected | deprecated | superseded)
+    Status {
+        /// The ADR: its id, e.g. 20261201-use-postgres, or a unique part of it, e.g. use-postgres
+        adr: String,
+        /// The new status
+        status: adr::Status,
+    },
+    /// Record that NEW supersedes OLD: OLD goes into the supersedes list of NEW and becomes superseded
+    Supersede {
+        /// The older ADR (id or unique part of it)
+        old: String,
+        /// The newer ADR (id or unique part of it)
+        new: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -66,6 +81,8 @@ fn main() -> ExitCode {
         Command::Preview { port, open } => commands::preview::run(root, port, open),
         Command::New(args) => commands::new::run(root, args),
         Command::Templates => commands::templates::run(root),
+        Command::Status { adr, status } => commands::status::run(root, &adr, status),
+        Command::Supersede { old, new } => commands::supersede::run(root, &old, &new),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

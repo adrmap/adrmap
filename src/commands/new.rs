@@ -9,7 +9,9 @@ use chrono::{Local, NaiveDate};
 use clap::Args;
 
 use crate::adr::{Adr, Status};
+use crate::commands::supersede::mark_superseded;
 use crate::config::{Config, CONFIG_FILE};
+use crate::repo::Project;
 use crate::slug::slugify;
 use crate::templates;
 
@@ -35,6 +37,9 @@ pub struct NewArgs {
     /// madr | nygard | path of a template file [default: adr.template in adrmap.toml, madr]
     #[arg(long, value_name = "NAME|PATH")]
     pub template: Option<String>,
+    /// An older ADR this one supersedes (id or unique part of it); it becomes `superseded`
+    #[arg(long, value_name = "ADR")]
+    pub supersedes: Vec<String>,
 }
 
 pub fn run(root: &Path, args: NewArgs) -> Result<()> {
@@ -61,6 +66,21 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
     };
     let template = templates::resolve(root, templates::chosen(args.template.as_deref(), &config))?;
     let date = args.date.unwrap_or_else(|| Local::now().date_naive());
+    // Resolved before anything is written, so a bad reference creates no file.
+    let project = if args.supersedes.is_empty() {
+        None
+    } else {
+        Some(Project::load(root)?.project)
+    };
+    let mut superseded: Vec<&Adr> = Vec::new();
+    if let Some(project) = &project {
+        for reference in &args.supersedes {
+            let old = project.resolve(reference)?;
+            if !superseded.iter().any(|a| a.id == old.id) {
+                superseded.push(old);
+            }
+        }
+    }
 
     let abs_dir = root.join(&dir);
     std::fs::create_dir_all(&abs_dir)
@@ -75,7 +95,7 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
         date,
         tags: clean(args.tags),
         deciders: clean(args.deciders),
-        supersedes: Vec::new(),
+        supersedes: superseded.iter().map(|a| a.id.clone()).collect(),
         body: String::new(),
     };
     adr.body = templates::render_body(root, &template, &adr)?;
@@ -93,6 +113,9 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
             Ok(mut file) => {
                 file.write_all(content.as_bytes())
                     .with_context(|| format!("cannot write {}", path.display()))?;
+                for old in &superseded {
+                    mark_superseded(old)?;
+                }
                 // `/` on every OS, like `init`: the same output for scripts everywhere.
                 let dir = dir.to_string_lossy();
                 println!("{}/{id}.md", dir.trim_end_matches(['/', '\\']));
