@@ -1,4 +1,5 @@
 //! `adrmap new`: creates an ADR from the built-in template.
+//! Without a title, in a terminal, it asks for the fields and opens the file in `$EDITOR`.
 
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
@@ -10,6 +11,8 @@ use clap::Args;
 
 use crate::adr::{Adr, Status};
 use crate::config::Config;
+use crate::editor::open_in_editor;
+use crate::prompt::{self, NewInput};
 use crate::slug::slugify;
 
 const MADR_BODY: &str = include_str!("../../templates/adr/madr.md");
@@ -33,18 +36,60 @@ pub struct NewArgs {
     /// ADR directory [default: the first of adr.dirs in adrmap.toml]
     #[arg(long, value_name = "DIR")]
     pub dir: Option<PathBuf>,
+    /// Open the new ADR in $VISUAL / $EDITOR [default: only when asked interactively]
+    #[arg(long, conflicts_with = "no_edit")]
+    pub edit: bool,
+    /// Do not open an editor
+    #[arg(long)]
+    pub no_edit: bool,
 }
 
 pub fn run(root: &Path, args: NewArgs) -> Result<()> {
-    let title = args.title.as_deref().map(str::trim).unwrap_or_default();
-    if title.is_empty() {
-        bail!("please provide a title, e.g.: adrmap new \"Use Postgres\"");
+    let flags = NewInput {
+        title: args
+            .title
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        status: args.status,
+        tags: clean(args.tags),
+        deciders: clean(args.deciders),
+    };
+    let interactive = flags.title.is_empty();
+    let input = if !interactive {
+        flags
+    } else if prompt::is_interactive() {
+        prompt::ask(flags)?
+    } else {
+        bail!(
+            "please provide a title, e.g.: adrmap new \"Use Postgres\", \
+             or run it in an interactive terminal"
+        );
+    };
+    let (path, shown) = create(root, input, args.date, args.dir)?;
+    if args.edit || (interactive && !args.no_edit) {
+        if let Err(err) = open_in_editor(&path) {
+            eprintln!("warning: {err:#}; the ADR was kept");
+        }
     }
+    println!("{shown}");
+    Ok(())
+}
+
+/// Writes the ADR and returns its path, plus the path to print (relative to `root`, with `/`).
+fn create(
+    root: &Path,
+    input: NewInput,
+    date: Option<NaiveDate>,
+    dir: Option<PathBuf>,
+) -> Result<(PathBuf, String)> {
+    let title = input.title.as_str();
     let slug = slugify(title);
     if slug.is_empty() {
         bail!("cannot make a file name from the title `{title}`: it has no letters or digits");
     }
-    let dir = match args.dir {
+    let dir = match dir {
         Some(dir) => dir,
         None => {
             let config = Config::load(root)?;
@@ -54,7 +99,7 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
             }
         }
     };
-    let date = args.date.unwrap_or_else(|| Local::now().date_naive());
+    let date = date.unwrap_or_else(|| Local::now().date_naive());
 
     let abs_dir = root.join(&dir);
     std::fs::create_dir_all(&abs_dir)
@@ -65,10 +110,10 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
         id: base.clone(),
         path: abs_dir.join(format!("{base}.md")),
         title: title.to_string(),
-        status: args.status,
+        status: input.status,
         date,
-        tags: clean(args.tags),
-        deciders: clean(args.deciders),
+        tags: input.tags,
+        deciders: input.deciders,
         supersedes: Vec::new(),
         body: MADR_BODY.to_string(),
     };
@@ -88,8 +133,8 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
                     .with_context(|| format!("cannot write {}", path.display()))?;
                 // `/` on every OS, like `init`: the same output for scripts everywhere.
                 let dir = dir.to_string_lossy();
-                println!("{}/{id}.md", dir.trim_end_matches(['/', '\\']));
-                return Ok(());
+                let shown = format!("{}/{id}.md", dir.trim_end_matches(['/', '\\']));
+                return Ok((path, shown));
             }
             Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
             Err(err) => {

@@ -107,6 +107,19 @@ and prints only its path, so it is easy to script (e.g. `$EDITOR "$(adrmap new "
 - `--tags a,b` and `--deciders "Alice,Bob Smith"`: comma-separated lists.
 - `--date YYYY-MM-DD`: the decision date, default today.
 - `--dir <dir>`: the ADR directory, default the first of `adr.dirs` in `adrmap.toml`.
+- `--edit` / `--no-edit`: open (or don't open) the new file in your editor. With a title the
+  default is not to open it.
+
+Run `adrmap new` **without a title** in a terminal and it asks for the fields instead: title
+(required), status (pick from a list, default `draft`), tags and deciders (comma-separated,
+optional; flags given on the command line pre-fill the answers). Then it opens the new file in
+your editor, waits until you close it and prints the path. Ctrl+C during the questions writes
+nothing and exits with 130. Outside a terminal (CI, a pipe) a missing title is an error, it never
+waits for input.
+
+The editor is `$VISUAL`, else `$EDITOR`, else `vi` (`notepad` on Windows). It may have arguments,
+e.g. `export EDITOR="code --wait"` (an editor that returns at once, like plain `code`, needs its
+wait flag). If the editor exits with an error, adrmap prints a warning and keeps the file.
 
 ## The website
 

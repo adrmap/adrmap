@@ -1,6 +1,8 @@
 mod adr;
 mod commands;
 mod config;
+mod editor;
+mod prompt;
 mod repo;
 mod site;
 mod slug;
