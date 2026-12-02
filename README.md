@@ -49,7 +49,8 @@ behind proxies and with offline npm mirrors. Release candidates are on the `next
 
 > **Coming from log4brains?** `npx adrmap` takes the place of `npx log4brains`, with the familiar
 > `init`, `preview` and `build` commands, and `npm i -D adrmap` can sit next to (or replace)
-> `log4brains` in your `devDependencies`.
+> `log4brains` in your `devDependencies`. `adrmap migrate --dry-run`, then `adrmap migrate`, converts
+> your ADRs and `.log4brains.yml`: see [Migrating from log4brains](docs/migrating-from-log4brains.md).
 
 **Manual download:** take `adrmap-<target>.tar.gz` (`.zip` on Windows) from a release, check it
 against `checksums.txt` (`sha256sum -c checksums.txt --ignore-missing`) and put `adrmap` on your

@@ -1,0 +1,10 @@
+---
+project:
+  name: Acme Platform
+  tz: Europe/Budapest
+  adrFolder: ./docs/adr
+
+  packages:
+    - name: backend
+      path: ./packages/backend
+      adrFolder: ./packages/backend/adr

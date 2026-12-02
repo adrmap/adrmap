@@ -3,6 +3,7 @@ mod commands;
 mod config;
 mod frontmatter;
 mod markdown;
+mod migrate;
 mod repo;
 mod site;
 mod slug;
@@ -71,6 +72,15 @@ enum Command {
         /// The newer ADR (id or unique part of it)
         new: String,
     },
+    /// Convert a log4brains project in place: frontmatter in the ADRs, adrmap.toml from .log4brains.yml
+    Migrate {
+        /// Only print what would change; write nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Migrate even if adrmap.toml already exists (it is overwritten)
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -84,6 +94,7 @@ fn main() -> ExitCode {
         Command::Templates => commands::templates::run(root),
         Command::Status { adr, status } => commands::status::run(root, &adr, status),
         Command::Supersede { old, new } => commands::supersede::run(root, &old, &new),
+        Command::Migrate { dry_run, force } => commands::migrate::run(root, dry_run, force),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
