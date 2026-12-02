@@ -84,8 +84,8 @@ adrmap preview --open   # ... and opens it in your default browser
 adrmap preview --port 8080
 ```
 
-`preview` serves the same pages as `build`, from memory, and watches the ADR directories and
-`adrmap.toml`. When you save a change, the site is re-rendered and open pages reload themselves
+`preview` serves the same pages as `build`, from memory, and watches the ADR directories (with
+their images and other attachments) and `adrmap.toml`. When you save a change, the site is re-rendered and open pages reload themselves
 within about a second. Invalid ADRs are left out of the site; their problems are printed to the
 terminal and shown in a warning banner on top of every page until you fix them. If `adrmap.toml`
 itself is broken, the error is printed and the last good version stays online. Stop it with Ctrl+C. The reload script is only added in preview, never by `build`.
@@ -270,6 +270,38 @@ supersedes: [20261101-use-mysql]  # optional, ids of older ADRs
 
 `README.md`, `template.md` and the file in `adr.template` are not treated as ADRs.
 
+### Markdown
+
+The body is [CommonMark](https://commonmark.org/) with the GitHub extras: tables, task lists
+(`- [x] done`), ~~strikethrough~~ and footnotes (`[^1]`).
+
+- **Code**: a fenced block with a language (` ```rust `, ` ```ts `, ` ```toml `, ` ```sql `, ...)
+  is highlighted when the site is built, so it works without JavaScript; the colours come from CSS
+  classes in the stylesheet. A block without a language, or in a language adrmap does not know,
+  stays plain.
+- **Diagrams**: a ` ```mermaid ` block is drawn as a [Mermaid](https://mermaid.js.org/) diagram in
+  the browser. Mermaid is embedded in adrmap (no CDN) and only pages with a diagram load it. If a
+  diagram has a syntax error, the page shows its source with the error message; without JavaScript
+  the source is shown.
+
+  ````markdown
+  ```mermaid
+  graph TD; Client-->API; API-->Postgres
+  ```
+  ````
+
+- **Images and attachments**: put them in the ADR directory or a subdirectory of it and link them
+  relative to the ADR, e.g. `docs/adr/img/arch.png`:
+
+  ```markdown
+  ![Architecture](./img/arch.png)
+  [The vendor's offer (PDF)](./files/offer.pdf)
+  ```
+
+  Every file in the ADR directories that is not Markdown (and not hidden, like `.DS_Store`) is
+  copied into the site under `adr/`, so these links work on the built site, from `file://` and in
+  `preview`. In `preview`, replacing an image reloads the page.
+
 ## Validation
 
 Every ADR is checked on each `build` and `preview`. These are **errors**:
@@ -283,13 +315,17 @@ Every ADR is checked on each `build` and `preview`. These are **errors**:
 - a `supersedes` entry that is not the id of an existing ADR
 - the same ADR id in two ADR directories
 
-A file name that does not follow `YYYYMMDD-slug.md` is only a **warning**.
+These are only **warnings**:
+
+- a file name that does not follow `YYYYMMDD-slug.md`
+- a relative link or image whose file does not exist (`![](./img/nincs.png)`)
 
 Problems go to stderr, one per line, as `file[:line]: message`, e.g.
 
 ```text
 docs/adr/20261201-use-postgres.md: unknown status "foo" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)
 docs/adr/use-redis.md: warning: file name `use-redis.md` does not follow the YYYYMMDD-slug.md pattern
+docs/adr/20261201-use-postgres.md:24: warning: image not found: ./img/nincs.png
 ```
 
 ### In CI
@@ -335,6 +371,9 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 The HTML templates live in `templates/`, the stylesheet, the site script (`app.js`), the preview reload script and the vendored search engine (`assets/vendor/`) in `assets/`; all are compiled into the binary.
+`assets/vendor/mermaid.min.js` is Mermaid, copied unmodified from the npm package (version and
+checksum in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)); to update it, replace the file with
+`dist/mermaid.min.js` of the new release and update that entry.
 Releasing is described in [CONTRIBUTING.md](CONTRIBUTING.md#release).
 
 ## License

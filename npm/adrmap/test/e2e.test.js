@@ -84,7 +84,7 @@ test('npm package end to end', { skip, timeout: 180_000 }, async (t) => {
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^status: .*$/m, 'status: foo'));
     const broken = npx(['build']);
     assert.strictEqual(broken.status, 1, broken.stderr);
-    assert.match(broken.stderr, /unknown variant `foo`/);
+    assert.match(broken.stderr, /unknown status "foo"/);
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^status: foo$/m, 'status: accepted'));
   });
 
