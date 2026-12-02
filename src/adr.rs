@@ -4,9 +4,12 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, Result};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use serde_yaml_ng::{Mapping, Value};
+
+use crate::validate::Diagnostic;
 
 /// The fixed lifecycle of an ADR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -79,47 +82,111 @@ pub struct Adr {
     pub body: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct Frontmatter {
-    title: String,
-    status: Status,
-    date: NaiveDate,
-    #[serde(default)]
-    tags: Vec<String>,
-    #[serde(default)]
-    deciders: Vec<String>,
-    #[serde(default)]
-    supersedes: Vec<String>,
-}
+/// The YAML keys whose value is a list of strings.
+const LIST_FIELDS: [&str; 3] = ["tags", "deciders", "supersedes"];
 
 impl Adr {
-    /// Parses the content of an ADR file. `path` gives the ADR its id (the file stem).
-    pub fn parse(path: &Path, src: &str) -> Result<Adr> {
-        let id = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .ok_or_else(|| anyhow!("{}: invalid file name", path.display()))?
-            .to_string();
-        let (yaml, body) = split_frontmatter(src).ok_or_else(|| {
-            anyhow!(
-                "{}: missing YAML frontmatter (the file must start with a `---` line and the frontmatter must end with another `---` line)",
-                path.display()
-            )
-        })?;
-        let fm: Frontmatter = serde_yaml_ng::from_str(yaml)
-            .with_context(|| format!("{}: invalid frontmatter", path.display()))?;
-        if fm.title.trim().is_empty() {
-            bail!("{}: `title` must not be empty", path.display());
+    /// Parses the content of an ADR file. `path` gives the ADR its id (the file
+    /// stem). On failure returns every problem found in the file, not just the first.
+    pub fn parse(path: &Path, src: &str) -> Result<Adr, Vec<Diagnostic>> {
+        let error = |line, message: String| vec![Diagnostic::error(path, line, message)];
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+            return Err(error(None, "invalid file name".into()));
+        };
+        let Some((yaml, body)) = split_frontmatter(src) else {
+            return Err(error(
+                None,
+                "missing frontmatter (the file must start with a `---` line, and the frontmatter must end with another `---` line)".into(),
+            ));
+        };
+        let fm = match serde_yaml_ng::from_str::<Value>(yaml) {
+            Ok(Value::Mapping(map)) => map,
+            Ok(Value::Null) => Mapping::new(),
+            Ok(_) => return Err(error(Some(2), "frontmatter must be a YAML mapping".into())),
+            Err(err) => {
+                // The YAML starts on line 2, after the opening `---`.
+                let line = err.location().map(|l| l.line() + 1);
+                return Err(error(line, format!("invalid YAML: {}", yaml_message(&err))));
+            }
+        };
+
+        let mut errors = Vec::new();
+        let mut fail = |message: String| errors.push(Diagnostic::error(path, None, message));
+        let field = |key: &str| fm.get(key).filter(|v| !v.is_null());
+
+        let title = match field("title") {
+            None => {
+                fail("missing required field `title`".into());
+                None
+            }
+            Some(Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
+            Some(_) => {
+                fail("`title` must be a non-empty string".into());
+                None
+            }
+        };
+        let status = match field("status") {
+            None => {
+                fail("missing required field `status`".into());
+                None
+            }
+            Some(value) => {
+                let status = value.as_str().and_then(|s| s.parse::<Status>().ok());
+                if status.is_none() {
+                    fail(format!(
+                        "unknown status {} (expected one of: {})",
+                        yaml_inline(value),
+                        Status::ALL.map(Status::as_str).join(", ")
+                    ));
+                }
+                status
+            }
+        };
+        let date = match field("date") {
+            None => {
+                fail("missing required field `date`".into());
+                None
+            }
+            Some(value) => {
+                let date = value
+                    .as_str()
+                    .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+                if date.is_none() {
+                    fail(format!(
+                        "invalid date {} (expected YYYY-MM-DD)",
+                        yaml_inline(value)
+                    ));
+                }
+                date
+            }
+        };
+        let [tags, deciders, supersedes] = LIST_FIELDS.map(|key| match field(key) {
+            None => Vec::new(),
+            Some(Value::Sequence(items)) if items.iter().all(Value::is_string) => items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect(),
+            Some(_) => {
+                fail(format!("`{key}` must be a list of strings"));
+                Vec::new()
+            }
+        });
+
+        let (Some(title), Some(status), Some(date)) = (title, status, date) else {
+            return Err(errors);
+        };
+        if !errors.is_empty() {
+            return Err(errors);
         }
         Ok(Adr {
-            id,
+            id: id.to_string(),
             path: path.to_path_buf(),
-            title: fm.title,
-            status: fm.status,
-            date: fm.date,
-            tags: fm.tags,
-            deciders: fm.deciders,
-            supersedes: fm.supersedes,
+            title,
+            status,
+            date,
+            tags,
+            deciders,
+            supersedes,
             body: body.trim_start_matches(['\r', '\n']).to_string(),
         })
     }
@@ -183,6 +250,26 @@ fn double_quoted(s: &str) -> String {
     out
 }
 
+/// The YAML error message without the trailing "at line X column Y".
+fn yaml_message(err: &serde_yaml_ng::Error) -> String {
+    let msg = err.to_string();
+    match msg.find(" at line ") {
+        Some(pos) => msg[..pos].to_string(),
+        None => msg,
+    }
+}
+
+/// A YAML value on one line, strings in double quotes: `"foo"`, `42`, `[a, b]`.
+fn yaml_inline(value: &Value) -> String {
+    match value {
+        Value::String(s) => format!("{s:?}"),
+        other => serde_yaml_ng::to_string(other)
+            .unwrap_or_default()
+            .trim()
+            .replace('\n', " "),
+    }
+}
+
 /// Splits `---\n<yaml>---\n<body>` into the YAML and the body. Handles CRLF and a BOM.
 fn split_frontmatter(src: &str) -> Option<(&str, &str)> {
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
@@ -206,8 +293,20 @@ fn split_frontmatter(src: &str) -> Option<(&str, &str)> {
 mod tests {
     use super::*;
 
-    fn parse(src: &str) -> Result<Adr> {
+    fn parse(src: &str) -> Result<Adr, Vec<Diagnostic>> {
         Adr::parse(Path::new("docs/adr/20261201-use-postgres.md"), src)
+    }
+
+    /// The diagnostics of an invalid ADR, as `path[:line]: message` lines.
+    fn errors(src: &str) -> Vec<String> {
+        parse(src)
+            .unwrap_err()
+            .iter()
+            .map(|d| {
+                assert!(d.is_error());
+                d.to_string()
+            })
+            .collect()
     }
 
     #[test]
@@ -259,32 +358,93 @@ mod tests {
     }
 
     #[test]
-    fn unknown_status_is_an_error() {
-        let err = parse("---\ntitle: X\nstatus: maybe\ndate: 2026-12-01\n---\n").unwrap_err();
-        let msg = format!("{err:#}");
-        assert!(msg.contains("invalid frontmatter"), "{msg}");
-        assert!(msg.contains("maybe"), "{msg}");
+    fn unknown_status_lists_the_allowed_ones() {
+        assert_eq!(
+            errors("---\ntitle: X\nstatus: foo\ndate: 2026-12-01\n---\n"),
+            ["docs/adr/20261201-use-postgres.md: unknown status \"foo\" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)"]
+        );
     }
 
     #[test]
     fn missing_frontmatter_is_an_error() {
-        let err = parse("# Use Postgres\n").unwrap_err();
-        assert!(err.to_string().contains("missing YAML frontmatter"));
+        let errs = errors("# Use Postgres\n");
+        assert_eq!(errs.len(), 1);
+        assert!(
+            errs[0].starts_with("docs/adr/20261201-use-postgres.md: missing frontmatter"),
+            "{errs:?}"
+        );
     }
 
     #[test]
     fn unterminated_frontmatter_is_an_error() {
-        assert!(parse("---\ntitle: X\nstatus: draft\ndate: 2026-12-01\n").is_err());
+        let errs = errors("---\ntitle: X\nstatus: draft\ndate: 2026-12-01\n");
+        assert!(errs[0].contains("missing frontmatter"), "{errs:?}");
     }
 
     #[test]
-    fn missing_required_field_is_an_error() {
-        assert!(parse("---\ntitle: X\nstatus: draft\n---\n").is_err());
+    fn yaml_syntax_error_has_the_file_line() {
+        // Line 3 of the file is the broken one (line 1 is `---`).
+        let errs = errors("---\ntitle: X\nstatus: [draft\ndate: 2026-12-01\n---\n");
+        assert_eq!(errs.len(), 1);
+        assert!(
+            errs[0].starts_with("docs/adr/20261201-use-postgres.md:"),
+            "{errs:?}"
+        );
+        assert!(errs[0].contains("invalid YAML"), "{errs:?}");
+        let line: usize = errs[0].split(':').nth(1).unwrap().parse().unwrap();
+        assert!((3..=5).contains(&line), "{errs:?}");
+    }
+
+    #[test]
+    fn yaml_syntax_error_line_is_offset_by_the_opening_fence() {
+        let errs = errors("---\ntitle: X\nstatus: draft\n  date: x: y\n---\n");
+        assert!(errs[0].contains(":4: invalid YAML"), "{errs:?}");
+    }
+
+    #[test]
+    fn every_missing_required_field_is_reported() {
+        assert_eq!(
+            errors("---\nstatus: draft\n---\n"),
+            [
+                "docs/adr/20261201-use-postgres.md: missing required field `title`",
+                "docs/adr/20261201-use-postgres.md: missing required field `date`",
+            ]
+        );
+        assert_eq!(errors("---\n---\n").len(), 3);
+    }
+
+    #[test]
+    fn empty_title_is_an_error() {
+        let errs = errors("---\ntitle: \" \"\nstatus: draft\ndate: 2026-12-01\n---\n");
+        assert!(
+            errs[0].contains("`title` must be a non-empty string"),
+            "{errs:?}"
+        );
     }
 
     #[test]
     fn invalid_date_is_an_error() {
-        assert!(parse("---\ntitle: X\nstatus: draft\ndate: 2026-13-01\n---\n").is_err());
+        assert_eq!(
+            errors("---\ntitle: X\nstatus: draft\ndate: 2026-13-01\n---\n"),
+            ["docs/adr/20261201-use-postgres.md: invalid date \"2026-13-01\" (expected YYYY-MM-DD)"]
+        );
+    }
+
+    #[test]
+    fn lists_must_hold_strings() {
+        let errs = errors("---\ntitle: X\nstatus: draft\ndate: 2026-12-01\ntags: db\n---\n");
+        assert!(
+            errs[0].contains("`tags` must be a list of strings"),
+            "{errs:?}"
+        );
+    }
+
+    #[test]
+    fn status_names_round_trip() {
+        for status in Status::ALL {
+            assert_eq!(status.as_str().parse::<Status>().unwrap(), status);
+        }
+        assert!("Accepted".parse::<Status>().is_err());
     }
 
     #[test]
@@ -315,7 +475,7 @@ mod tests {
 
     fn assert_round_trips(adr: &Adr) {
         let md = adr.to_markdown();
-        let back = parse(&md).unwrap_or_else(|e| panic!("{e:#}\n{md}"));
+        let back = parse(&md).unwrap_or_else(|e| panic!("{e:?}\n{md}"));
         assert_eq!(back.title, adr.title, "{md}");
         assert_eq!(back.status, adr.status);
         assert_eq!(back.date, adr.date);

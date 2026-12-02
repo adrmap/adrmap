@@ -3,6 +3,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
@@ -11,6 +12,8 @@ use tempfile::TempDir;
 struct Preview {
     child: Child,
     port: u16,
+    /// Everything the server printed to stderr so far.
+    stderr: Arc<Mutex<String>>,
 }
 
 impl Drop for Preview {
@@ -30,9 +33,20 @@ fn start_preview(dir: &Path, port: u16) -> Preview {
     let mut child = adrmap(dir)
         .args(["preview", "--port", &port.to_string()])
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let stderr = Arc::new(Mutex::new(String::new()));
+    let mut child_stderr = BufReader::new(child.stderr.take().unwrap());
+    let collected = Arc::clone(&stderr);
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        while child_stderr.read_line(&mut line).unwrap_or(0) > 0 {
+            eprint!("{line}");
+            collected.lock().unwrap().push_str(&line);
+            line.clear();
+        }
+    });
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
     stdout.read_line(&mut line).unwrap();
@@ -46,7 +60,11 @@ fn start_preview(dir: &Path, port: u16) -> Preview {
     std::thread::spawn(move || {
         let _ = std::io::copy(&mut stdout, &mut std::io::sink());
     });
-    Preview { child, port }
+    Preview {
+        child,
+        port,
+        stderr,
+    }
 }
 
 /// A minimal HTTP/1.1 GET; returns (status, body).
@@ -137,14 +155,16 @@ fn preview_serves_site_and_rerenders_on_change() {
             .contains("Record Decisions")
     });
 
-    // A broken ADR keeps the last good site and the server running.
+    // A broken ADR is left out and reported; the rest is still served.
     let broken = tmp.path().join("docs/adr/20200101-broken.md");
     fs::write(
         &broken,
         "---\ntitle: Broken\nstatus: maybe\ndate: 2020-01-01\n---\n",
     )
     .unwrap();
-    std::thread::sleep(Duration::from_millis(1000));
+    wait_until("the problem banner", || {
+        get(preview.port, "/").1.contains("unknown status")
+    });
     let (status, index) = get(preview.port, "/");
     assert_eq!(status, 200);
     assert!(index.contains("Record Decisions"), "{index}");
@@ -159,6 +179,44 @@ fn preview_serves_site_and_rerenders_on_change() {
     wait_until("the new ADR in the list", || {
         get(preview.port, "/").1.contains("Use Postgres")
     });
+}
+
+#[test]
+fn preview_starts_with_an_invalid_adr_and_shows_the_problem() {
+    let tmp = TempDir::new().unwrap();
+    init(tmp.path());
+    let (_, path) = first_adr(tmp.path());
+    let valid = fs::read_to_string(&path).unwrap();
+    fs::write(&path, valid.replace("status: accepted", "status: foo")).unwrap();
+    let file = path.file_name().unwrap().to_str().unwrap().to_string();
+    let message = format!(
+        "{file}: unknown status &quot;foo&quot; (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)"
+    );
+
+    let preview = start_preview(tmp.path(), 0);
+    let (status, index) = get(preview.port, "/");
+    assert_eq!(status, 200);
+    assert!(index.contains("class=\"problems\""), "{index}");
+    assert!(index.contains(&message), "{index}");
+    assert!(
+        !index.contains("Use Architecture Decision Records"),
+        "invalid ADR skipped"
+    );
+    wait_until("the problem on stderr", || {
+        preview
+            .stderr
+            .lock()
+            .unwrap()
+            .contains(&format!("docs/adr/{file}: unknown status \"foo\""))
+    });
+
+    // Fixing the ADR removes the banner and brings the ADR back.
+    fs::write(&path, &valid).unwrap();
+    wait_until("the banner to disappear", || {
+        let index = get(preview.port, "/").1;
+        !index.contains("class=\"problems\"") && index.contains("Use Architecture Decision Records")
+    });
+    assert!(adrmap(tmp.path()).arg("build").status().unwrap().success());
 }
 
 #[test]

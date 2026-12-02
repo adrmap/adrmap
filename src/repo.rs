@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 
 use crate::adr::Adr;
 use crate::config::Config;
+use crate::validate::{validate, Diagnostic};
 
 /// Markdown files in an ADR directory that are not ADRs.
 const IGNORED_FILES: &[&str] = &["readme.md", "template.md"];
@@ -18,37 +19,83 @@ pub struct Project {
     pub adrs: Vec<Adr>,
 }
 
+/// A loaded project plus every problem found in its ADRs. Invalid ADRs are left
+/// out of `project.adrs`; the caller decides whether errors are fatal.
+#[derive(Debug)]
+pub struct LoadResult {
+    pub project: Project,
+    /// Errors and warnings, sorted by file; paths relative to the project root.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
 impl Project {
-    pub fn load(root: &Path) -> Result<Project> {
+    /// Loads the config and every ADR. Only a broken config or an unreadable ADR
+    /// directory is an `Err`; problems in single ADRs become diagnostics.
+    pub fn load(root: &Path) -> Result<LoadResult> {
         let mut config = Config::load(root)?;
         if config.project.name.trim().is_empty() {
             config.project.name = dir_name(root);
         }
 
         let mut adrs: Vec<Adr> = Vec::new();
-        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut diagnostics = Vec::new();
+        let mut seen: HashMap<String, PathBuf> = HashMap::new();
         for dir in &config.adr.dirs {
             let dir = root.join(dir);
             for path in adr_files(&dir)? {
-                let src = std::fs::read_to_string(&path)
-                    .with_context(|| format!("cannot read {}", path.display()))?;
-                let adr = Adr::parse(&path, &src)?;
-                if let Some(&other) = seen.get(&adr.id) {
-                    bail!(
-                        "duplicate ADR id `{}`: {} and {}",
-                        adr.id,
-                        adrs[other].path.display(),
-                        adr.path.display()
-                    );
+                let src = match std::fs::read_to_string(&path) {
+                    Ok(src) => src,
+                    Err(err) => {
+                        diagnostics.push(Diagnostic::error(
+                            &path,
+                            None,
+                            format!("cannot read: {err}"),
+                        ));
+                        continue;
+                    }
+                };
+                let adr = match Adr::parse(&path, &src) {
+                    Ok(adr) => adr,
+                    Err(errors) => {
+                        diagnostics.extend(errors);
+                        continue;
+                    }
+                };
+                if let Some(other) = seen.get(&adr.id) {
+                    diagnostics.push(Diagnostic::error(
+                        &path,
+                        None,
+                        format!(
+                            "duplicate ADR id `{}`, also used by {}",
+                            adr.id,
+                            relative(root, other).display()
+                        ),
+                    ));
+                    continue;
                 }
-                seen.insert(adr.id.clone(), adrs.len());
+                seen.insert(adr.id.clone(), path);
                 adrs.push(adr);
             }
         }
         adrs.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.id.cmp(&a.id)));
 
-        Ok(Project { config, adrs })
+        diagnostics.extend(validate(&adrs));
+        for d in &mut diagnostics {
+            d.path = relative(root, &d.path).to_path_buf();
+        }
+        // Stable: keeps the order of the problems within one file.
+        diagnostics.sort_by(|a, b| a.path.cmp(&b.path));
+
+        Ok(LoadResult {
+            project: Project { config, adrs },
+            diagnostics,
+        })
     }
+}
+
+/// `path` relative to the project root, for messages: `docs/adr/x.md`, not `./docs/adr/x.md`.
+fn relative<'a>(root: &Path, path: &'a Path) -> &'a Path {
+    path.strip_prefix(root).unwrap_or(path)
 }
 
 /// The `*.md` files of an ADR directory, sorted, without README.md and template.md.
@@ -103,7 +150,9 @@ mod tests {
         write(&dir.join("template.md"), "# Template\n");
         write(&dir.join("notes.txt"), "not markdown");
 
-        let project = Project::load(root).unwrap();
+        let loaded = Project::load(root).unwrap();
+        assert_eq!(loaded.diagnostics, []);
+        let project = loaded.project;
         assert_eq!(project.config.project.name, "demo");
         let ids: Vec<_> = project.adrs.iter().map(|a| a.id.as_str()).collect();
         assert_eq!(ids, ["20261201-new", "20260101-old"]);
@@ -115,5 +164,46 @@ mod tests {
         write(&tmp.path().join("adrmap.toml"), "");
         let err = Project::load(tmp.path()).unwrap_err();
         assert!(err.to_string().contains("cannot read ADR directory"));
+    }
+
+    #[test]
+    fn collects_every_problem_and_keeps_the_valid_adrs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("adrmap.toml"), "");
+        let dir = root.join("docs/adr");
+        write(&dir.join("20260101-ok.md"), &adr("Ok", "2026-01-01"));
+        write(&dir.join("20260102-no-frontmatter.md"), "# Hi\n");
+        write(
+            &dir.join("20260103-bad-status.md"),
+            "---\ntitle: X\nstatus: foo\ndate: 2026-01-03\nsupersedes: [20990101-nincs]\n---\n",
+        );
+        write(&dir.join("odd-name.md"), &adr("Odd", "2026-01-04"));
+
+        let loaded = Project::load(root).unwrap();
+        let ids: Vec<_> = loaded.project.adrs.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["odd-name", "20260101-ok"]);
+        assert!(loaded.diagnostics[0].is_error());
+        let lines: Vec<String> = loaded.diagnostics.iter().map(|d| d.to_string()).collect();
+        assert_eq!(lines.len(), 3, "{lines:#?}");
+        assert!(lines[0].starts_with("docs/adr/20260102-no-frontmatter.md: missing frontmatter"));
+        assert!(lines[1].starts_with("docs/adr/20260103-bad-status.md: unknown status \"foo\""));
+        assert!(lines[2].starts_with("docs/adr/odd-name.md: warning: file name"));
+    }
+
+    #[test]
+    fn duplicate_ids_across_dirs_are_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("adrmap.toml"), "[adr]\ndirs = [\"a\", \"b\"]\n");
+        write(&root.join("a/20260101-x.md"), &adr("A", "2026-01-01"));
+        write(&root.join("b/20260101-x.md"), &adr("B", "2026-01-01"));
+
+        let loaded = Project::load(root).unwrap();
+        assert_eq!(loaded.project.adrs.len(), 1);
+        assert_eq!(
+            loaded.diagnostics[0].to_string(),
+            "b/20260101-x.md: duplicate ADR id `20260101-x`, also used by a/20260101-x.md"
+        );
     }
 }

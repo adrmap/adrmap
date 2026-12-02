@@ -178,6 +178,16 @@ main:focus { outline: none; }
 
 .empty { color: var(--muted); }
 
+/* Preview only: problems found in the ADRs. */
+.problems {
+  padding: 0.75rem 1.5rem;
+  background: #fff8c5;
+  border-bottom: 1px solid #d4a72c;
+  color: #3b2300;
+}
+.problems ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+.problems code { font-size: 0.875rem; white-space: pre-wrap; word-break: break-word; }
+
 /* Narrow screens: one column. Without JavaScript the timeline sits above the content;
    with it, the timeline is collapsed behind the menu button. */
 @media (max-width: 48rem) {

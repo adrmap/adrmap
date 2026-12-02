@@ -4,6 +4,7 @@ mod config;
 mod repo;
 mod site;
 mod slug;
+mod validate;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

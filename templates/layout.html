@@ -8,6 +8,16 @@
   <script src="{{ root }}assets/app.js"></script>
 </head>
 <body>
+{%- if problems %}
+  <div class="problems" role="alert">
+    <strong>{{ problems | length }} problem{{ "s" if problems | length > 1 }} in the ADRs{% if problem_errors %}; invalid ADRs are not shown{% endif %}:</strong>
+    <ul>
+{%- for problem in problems %}
+      <li><code>{{ problem }}</code></li>
+{%- endfor %}
+    </ul>
+  </div>
+{%- endif %}
   <header class="site-header">
     <button class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false">
       <span aria-hidden="true">&#9776;</span> Menu
