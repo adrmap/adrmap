@@ -1,0 +1,15 @@
+{
+  "name": "@adrmap/cli-darwin-x64",
+  "version": "0.0.0",
+  "description": "The macOS x64 binary of adrmap. Install `adrmap` instead, it picks this package for you.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adrmap/adrmap.git"
+  },
+  "homepage": "https://github.com/adrmap/adrmap#readme",
+  "os": ["darwin"],
+  "cpu": ["x64"],
+  "files": ["bin"],
+  "preferUnplugged": true
+}
