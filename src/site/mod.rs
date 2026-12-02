@@ -7,6 +7,7 @@
 //! index.html               overview: ADR count by status, latest decision
 //! adr/<id>/index.html      one page per ADR
 //! assets/style.css
+//! assets/filter.js         the metadata filters (pure functions, used by app.js)
 //! assets/app.js            client-side navigation, the mobile menu, the search and Mermaid rendering
 //! assets/vendor/minisearch.js   the search engine (MIT, see THIRD_PARTY_LICENSES)
 //! search-index.js          the search index, see [`search`]
@@ -43,6 +44,7 @@ const LAYOUT: &str = include_str!("../../templates/layout.html");
 const INDEX: &str = include_str!("../../templates/index.html");
 const ADR: &str = include_str!("../../templates/adr.html");
 const STYLE: &str = include_str!("../../assets/style.css");
+const FILTER_JS: &str = include_str!("../../assets/filter.js");
 const APP_JS: &str = include_str!("../../assets/app.js");
 const MINISEARCH_JS: &str = include_str!("../../assets/vendor/minisearch.js");
 const MERMAID_JS: &str = include_str!("../../assets/vendor/mermaid.min.js");
@@ -163,6 +165,7 @@ pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Si
     let mut site = Site::default();
 
     site.add("assets/style.css", STYLE);
+    site.add("assets/filter.js", FILTER_JS);
     site.add("assets/app.js", APP_JS);
     site.add("assets/vendor/minisearch.js", MINISEARCH_JS);
     site.add("search-index.js", search::index_script(&project.adrs));

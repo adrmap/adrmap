@@ -21,11 +21,11 @@
         <dd><time datetime="{{ adr.date }}">{{ adr.date }}</time></dd>
 {% if adr.deciders %}
         <dt>Deciders</dt>
-        <dd>{{ adr.deciders | join(", ") }}</dd>
+        <dd>{% for d in adr.deciders %}<a class="decider" href="{{ root }}index.html?decider={{ d | urlencode }}">{{ d }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
 {% endif %}
 {% if adr.tags %}
         <dt>Tags</dt>
-        <dd>{% for tag in adr.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</dd>
+        <dd>{% for tag in adr.tags %}<a class="tag" href="{{ root }}index.html?tag={{ tag | urlencode }}">{{ tag }}</a>{% endfor %}</dd>
 {% endif %}
 {% if supersedes %}
         <dt>Supersedes</dt>

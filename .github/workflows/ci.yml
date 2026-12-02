@@ -32,6 +32,9 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: cargo test
         run: cargo test --locked
+      - name: node --test (site script)
+        shell: bash
+        run: node --test tests/js/*.test.js
 
   # PRD success criteria as gates: the Linux release binary is ≤ 20 MB and builds 100 ADRs in ≤ 1 s.
   release-gates:

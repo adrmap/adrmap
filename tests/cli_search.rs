@@ -107,3 +107,33 @@ fn every_page_loads_the_search_with_relative_paths() {
         "{page}"
     );
 }
+
+#[test]
+fn build_writes_filter_facets_and_links_tags_to_the_filtered_view() {
+    let tmp = build();
+    let script = read(&tmp, "search-index.js");
+    let json = script
+        .strip_prefix("window.ADRMAP_INDEX = ")
+        .and_then(|s| s.strip_suffix(";\n"))
+        .unwrap();
+    let index: serde_json::Value = serde_json::from_str(json).unwrap();
+    assert_eq!(
+        index["facets"],
+        serde_json::json!({"status": {"accepted": 3}, "tags": {"demo": 3}, "deciders": {}})
+    );
+    assert!(read(&tmp, "assets/filter.js").contains("filterAdrs"));
+
+    let home = read(&tmp, "index.html");
+    // Before app.js, which uses it; hidden until app.js shows it.
+    let filter_js = home
+        .find("<script src=\"./assets/filter.js\"></script>")
+        .unwrap();
+    assert!(filter_js < home.find("assets/app.js").unwrap(), "{home}");
+    assert!(home.contains("<div class=\"filters\" hidden>"), "{home}");
+
+    let page = read(&tmp, "adr/20261203-adopt-rust/index.html");
+    assert!(
+        page.contains("<a class=\"tag\" href=\"../../index.html?tag=demo\">demo</a>"),
+        "{page}"
+    );
+}

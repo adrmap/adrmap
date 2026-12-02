@@ -1,5 +1,5 @@
-// adrmap site script: the mobile menu, client-side navigation, the search, Mermaid diagrams and the
-// light/dark theme switch.
+// adrmap site script: the mobile menu, client-side navigation, the search, the metadata filters,
+// Mermaid diagrams and the light/dark theme switch.
 //
 // Every page is a complete HTML document, so all of this is an enhancement: without JavaScript
 // the links are plain navigation and Mermaid blocks show their source. Navigation fetches the
@@ -8,6 +8,10 @@
 //
 // The search runs in the browser: search-index.js (window.ADRMAP_INDEX, generated at build time)
 // is fed to the vendored MiniSearch. Both are plain <script>s, so it works from file:// too.
+//
+// The filters (status, tags, deciders, date range) narrow the timeline and the search results to
+// the ADRs that match (assets/filter.js decides which). Their state is the query string of the
+// URL, so a filtered view can be shared; it is kept when moving between pages.
 (function () {
   "use strict";
 
@@ -218,6 +222,13 @@
     return true;
   }
 
+  // The ids of the ADRs the filters let through ({id: true}), or null when no filter is set.
+  var allowed = null;
+  // Set by initSearch: shows the results again after the filters changed.
+  var refreshSearch = function () {};
+  // Set by initFilters: takes the filters from the URL (after navigation or the back button).
+  var filtersFromUrl = function () {};
+
   var current = 0; // the latest navigation; older responses are dropped
   var shownPath = null;
 
@@ -237,7 +248,10 @@
         // Show the clean URL: ".../adr/x/" instead of ".../adr/x/index.html".
         var shown = new URL(url.href);
         shown.pathname = pagePath(shown);
-        if (push) history.pushState({ adrmap: true }, "", shown.href);
+        if (push) {
+          history.pushState({ adrmap: true }, "", shown.href);
+          filtersFromUrl();
+        }
         shownPath = pagePath(shown);
         document.querySelector("main").innerHTML = main.innerHTML;
         document.title = doc.title;
@@ -321,7 +335,9 @@
         engine = new window.MiniSearch({ fields: ["title", "text"], searchOptions: SEARCH_OPTIONS });
         engine.addAll(index.adrs);
       }
-      var found = rank(engine, query);
+      var found = rank(engine, query).filter(function (hit) {
+        return !allowed || allowed[hit.id];
+      });
       found.forEach(function (hit) {
         // The timeline entry of the ADR: same link, date and status badge.
         var entry = sidebar.querySelector('.timeline-group li[data-id="' + CSS.escape(hit.id) + '"]');
@@ -331,9 +347,14 @@
         results.appendChild(item);
       });
       results.hidden = found.length === 0;
-      empty.hidden = found.length !== 0;
+      // With nothing left by the filters, the filters' own message says so.
+      empty.hidden = found.length !== 0 || (!!allowed && Object.keys(allowed).length === 0);
       empty.textContent = 'No ADRs match "' + query + '"';
     }
+
+    refreshSearch = function () {
+      if (input.value.trim() !== "") show(input.value);
+    };
 
     function clear() {
       input.value = "";
@@ -373,9 +394,182 @@
     if (input.value) show(input.value); // the browser restored the field
   }
 
+  var FILTER_LABELS = { status: "Status", tag: "Tags", decider: "Deciders", from: "From", to: "To" };
+  var CHIP_LABELS = { status: "Status", tag: "Tag", decider: "Decider", from: "From", to: "To" };
+
+  function initFilters() {
+    var F = window.ADRMAP_FILTER;
+    var sidebar = document.getElementById("sidebar");
+    var box = sidebar && sidebar.querySelector(".filters");
+    var index = window.ADRMAP_INDEX;
+    if (!F || !box || !index) return;
+    var fields = box.querySelector(".filter-fields");
+    var chips = box.querySelector(".filter-chips");
+    var empty = box.querySelector(".filter-empty");
+    var facets = index.facets || {};
+    var filters = F.emptyFilters();
+
+    function add(parent, tag, className, text) {
+      var el = document.createElement(tag);
+      if (className) el.className = className;
+      if (text !== undefined) el.textContent = text;
+      parent.appendChild(el);
+      return el;
+    }
+
+    // One fieldset of checkboxes per list filter, with the values of the index and their counts.
+    F.LISTS.forEach(function (list) {
+      var options = F.facetOptions(facets[list.field], list.key);
+      if (!options.length) return;
+      var set = add(fields, "fieldset", "filter-group");
+      add(set, "legend", "", FILTER_LABELS[list.key]);
+      options.forEach(function (option) {
+        var label = add(set, "label", "filter-option");
+        var check = add(label, "input");
+        check.type = "checkbox";
+        check.name = list.key;
+        check.value = option.value;
+        add(label, "span", "filter-value", option.value);
+        add(label, "span", "filter-count", String(option.count));
+      });
+    });
+    var dates = add(fields, "fieldset", "filter-group filter-dates");
+    add(dates, "legend", "", "Date");
+    ["from", "to"].forEach(function (name) {
+      var label = add(dates, "label", "filter-date", FILTER_LABELS[name] + " ");
+      var input = add(label, "input");
+      input.type = "date";
+      input.name = name;
+    });
+
+    // The filters the controls show.
+    function fromControls() {
+      var next = F.emptyFilters();
+      fields.querySelectorAll("input[type=checkbox]:checked").forEach(function (box) {
+        next[box.name].push(box.value);
+      });
+      // Values without a checkbox (from a URL) stay.
+      F.LISTS.forEach(function (list) {
+        filters[list.key].forEach(function (value) {
+          if (!fields.querySelector('input[name="' + list.key + '"][value="' + CSS.escape(value) + '"]')) {
+            next[list.key].push(value);
+          }
+        });
+      });
+      next.from = fields.querySelector("input[name=from]").value;
+      next.to = fields.querySelector("input[name=to]").value;
+      return next;
+    }
+
+    // Shows `next`; with `write`, also puts it into the URL (without a new history entry).
+    function set(next, write) {
+      filters = next;
+      if (write) {
+        var url = new URL(location.href);
+        url.search = F.toQuery(filters);
+        try {
+          history.replaceState(history.state, "", url.href);
+        } catch (e) {
+          // Some browsers refuse it on file://; the view still filters.
+        }
+      }
+      render();
+    }
+
+    function render() {
+      fields.querySelectorAll("input[type=checkbox]").forEach(function (box) {
+        box.checked = filters[box.name].indexOf(box.value) !== -1;
+      });
+      fields.querySelector("input[name=from]").value = filters.from;
+      fields.querySelector("input[name=to]").value = filters.to;
+
+      allowed = null;
+      if (!F.isEmpty(filters)) {
+        allowed = {};
+        F.filterAdrs(index, filters).forEach(function (adr) {
+          allowed[adr.id] = true;
+        });
+      }
+      var shown = 0;
+      sidebar.querySelectorAll(".timeline-group").forEach(function (group) {
+        var visible = 0;
+        group.querySelectorAll("li[data-id]").forEach(function (li) {
+          var keep = !allowed || !!allowed[li.getAttribute("data-id")];
+          li.hidden = !keep;
+          if (keep) visible++;
+        });
+        group.hidden = visible === 0;
+        shown += visible;
+      });
+      empty.hidden = !allowed || shown > 0;
+
+      chips.textContent = "";
+      var chipFor = function (key, value, text) {
+        var chip = add(chips, "button", "filter-chip", text);
+        chip.type = "button";
+        chip.setAttribute("aria-label", "Remove filter " + text);
+        add(chip, "span", "filter-chip-x", "\u00d7").setAttribute("aria-hidden", "true");
+        chip.addEventListener("click", function () {
+          var next = F.parseFilters(F.toQuery(filters));
+          if (key === "from" || key === "to") next[key] = "";
+          else next[key] = next[key].filter(function (v) {
+            return v !== value;
+          });
+          set(next, true);
+        });
+      };
+      F.LISTS.forEach(function (list) {
+        filters[list.key].forEach(function (value) {
+          chipFor(list.key, value, CHIP_LABELS[list.key] + ": " + value);
+        });
+      });
+      ["from", "to"].forEach(function (name) {
+        if (filters[name]) chipFor(name, null, CHIP_LABELS[name] + ": " + filters[name]);
+      });
+      if (allowed) {
+        var all = add(chips, "button", "filter-clear filter-clear-all", "Clear filters");
+        all.type = "button";
+      }
+      chips.hidden = !allowed;
+
+      // Links to the pages of the site carry the filters, so they also survive plain navigation
+      // (file://). Links with a query of their own (tag links) keep it.
+      var query = F.toQuery(filters);
+      document.querySelectorAll(".site-header a[href], .sidebar a[href], main a[href]").forEach(function (a) {
+        var plain = a.getAttribute("data-plain-href");
+        if (!plain) {
+          if (a.getAttribute("href").charAt(0) === "#") return;
+          var target = new URL(a.getAttribute("href"), location.href);
+          if (target.search || target.origin !== location.origin) return;
+          if (!/(\/|\/index\.html)$/.test(target.pathname)) return;
+          plain = target.href;
+          a.setAttribute("data-plain-href", plain);
+        }
+        var url = new URL(plain);
+        url.search = query;
+        a.setAttribute("href", url.href);
+      });
+      refreshSearch();
+    }
+
+    fields.addEventListener("change", function () {
+      set(fromControls(), true);
+    });
+    box.addEventListener("click", function (event) {
+      if (event.target.closest(".filter-clear")) set(F.emptyFilters(), true);
+    });
+    filtersFromUrl = function () {
+      set(F.parseFilters(location.search), false);
+    };
+
+    box.hidden = false;
+    filtersFromUrl();
+  }
+
   function init() {
     initThemeSwitch();
     initSearch();
+    initFilters();
     var toggle = document.querySelector(".nav-toggle");
     if (toggle) {
       toggle.addEventListener("click", function () {
@@ -396,7 +590,15 @@
       if (!a || !navigable(a, event)) return;
       event.preventDefault();
       var url = new URL(a.href);
+      // Links to other pages of the site without filters of their own keep the current ones.
+      if (!url.search) url.search = location.search;
       if (pagePath(url) === shownPath && !url.hash) {
+        // The same page with other filters (a tag link): a new history entry, no reload.
+        if (url.search !== location.search) {
+          url.pathname = pagePath(url);
+          history.pushState({ adrmap: true }, "", url.href);
+          filtersFromUrl();
+        }
         setMenu(false);
         return;
       }
@@ -404,7 +606,8 @@
     });
 
     window.addEventListener("popstate", function () {
-      // Only a hash changed: the browser scrolls by itself.
+      filtersFromUrl();
+      // Only a hash or the filters changed: the browser scrolls by itself.
       if (pagePath(location) === shownPath) return;
       load(new URL(location.href), false);
     });
