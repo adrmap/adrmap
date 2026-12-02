@@ -108,7 +108,20 @@ and prints only its path, so it is easy to script (e.g. `$EDITOR "$(adrmap new "
 - `--date YYYY-MM-DD`: the decision date, default today.
 - `--dir <dir>`: the ADR directory, default the first of `adr.dirs` in `adrmap.toml`.
 - `--template <madr|nygard|path>`: the template, default `adr.template` in `adrmap.toml`, else `madr`.
+- `--edit` / `--no-edit`: open (or don't open) the new file in your editor. With a title the
+  default is not to open it.
 - `--supersedes <adr>`: an older ADR this one replaces (see [Status and supersede](#status-and-supersede)); repeat it for several.
+
+Run `adrmap new` **without a title** in a terminal and it asks for the fields instead: title
+(required), status (pick from a list, default `draft`), tags and deciders (comma-separated,
+optional; flags given on the command line pre-fill the answers). Then it opens the new file in
+your editor, waits until you close it and prints the path. Ctrl+C during the questions writes
+nothing and exits with 130. Outside a terminal (CI, a pipe) a missing title is an error, it never
+waits for input.
+
+The editor is `$VISUAL`, else `$EDITOR`, else `vi` (`notepad` on Windows). It may have arguments,
+e.g. `export EDITOR="code --wait"` (an editor that returns at once, like plain `code`, needs its
+wait flag). If the editor exits with an error, adrmap prints a warning and keeps the file.
 
 ### Templates
 
@@ -132,7 +145,7 @@ Set the project default in `adrmap.toml` (`adrmap init --template nygard` does t
 template = "docs/adr/template.md"   # or "madr", "nygard"
 ```
 
-A template is only the body of the ADR: the frontmatter is always generated from the flags
+A template is only the body of the ADR: the frontmatter is always generated from the flags (or answers)
 (a frontmatter in the template file is dropped). The body is a [minijinja](https://docs.rs/minijinja)
 (Jinja2) template with these variables:
 
