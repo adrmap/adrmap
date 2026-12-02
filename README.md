@@ -84,8 +84,8 @@ adrmap preview --open   # ... and opens it in your default browser
 adrmap preview --port 8080
 ```
 
-`preview` serves the same pages as `build`, from memory, and watches the ADR directories and
-`adrmap.toml`. When you save a change, the site is re-rendered and open pages reload themselves
+`preview` serves the same pages as `build`, from memory, and watches the ADR directories (with
+their images and other attachments) and `adrmap.toml`. When you save a change, the site is re-rendered and open pages reload themselves
 within about a second. Invalid ADRs are left out of the site; their problems are printed to the
 terminal and shown in a warning banner on top of every page until you fix them. If `adrmap.toml`
 itself is broken, the error is printed and the last good version stays online. Stop it with Ctrl+C. The reload script is only added in preview, never by `build`.
@@ -109,6 +109,7 @@ and prints only its path, so it is easy to script (e.g. `$EDITOR "$(adrmap new "
 - `--dir <dir>`: the ADR directory, default the first of `adr.dirs` in `adrmap.toml`.
 - `--edit` / `--no-edit`: open (or don't open) the new file in your editor. With a title the
   default is not to open it.
+- `--supersedes <adr>`: an older ADR this one replaces (see below); repeat it for several.
 
 Run `adrmap new` **without a title** in a terminal and it asks for the fields instead: title
 (required), status (pick from a list, default `draft`), tags and deciders (comma-separated,
@@ -120,6 +121,40 @@ waits for input.
 The editor is `$VISUAL`, else `$EDITOR`, else `vi` (`notepad` on Windows). It may have arguments,
 e.g. `export EDITOR="code --wait"` (an editor that returns at once, like plain `code`, needs its
 wait flag). If the editor exits with an error, adrmap prints a warning and keeps the file.
+
+## Status and supersede
+
+Every ADR has one of six statuses, a fixed list:
+
+| Status       | Meaning                                              |
+|--------------|------------------------------------------------------|
+| `draft`      | being written, not up for discussion yet             |
+| `proposed`   | up for review                                        |
+| `accepted`   | decided, in force                                    |
+| `rejected`   | considered and turned down                           |
+| `deprecated` | no longer in force, nothing replaces it              |
+| `superseded` | replaced by a newer ADR                              |
+
+Any status can change to any other one.
+
+```sh
+adrmap status use-postgres accepted        # sets `status: accepted`
+adrmap supersede use-mysql use-postgres    # Use Postgres supersedes Use MySQL
+adrmap new "Use CockroachDB" --supersedes use-postgres
+```
+
+- `adrmap status <adr> <status>` changes only the `status:` line of the frontmatter. The body,
+  the other fields, their order and comments stay byte for byte as they were.
+- `adrmap supersede <old> <new>` adds the id of `<old>` to the `supersedes` list of `<new>`
+  (a `[a, b]` list stays a `[a, b]` list, a `- a` list gets a new `- …` line) and sets the status of
+  `<old>` to `superseded`. Running it again changes nothing; an ADR cannot supersede itself.
+- `adrmap new … --supersedes <adr>` does the same while creating the new ADR.
+
+An `<adr>` is its id (`20261101-use-mysql`), its slug (`use-mysql`), any unique part of the id
+(`mysql`) or the path of its file. If several ADRs match, the command fails and lists them.
+
+On the website a superseded ADR has a banner on top, "Superseded by Use Postgres", linking to its
+replacement, and both ADRs link to each other under *Supersedes* and *Superseded by*.
 
 ## The website
 
@@ -201,6 +236,38 @@ supersedes: [20261101-use-mysql]  # optional, ids of older ADRs
 
 `README.md` and `template.md` in an ADR directory are not treated as ADRs.
 
+### Markdown
+
+The body is [CommonMark](https://commonmark.org/) with the GitHub extras: tables, task lists
+(`- [x] done`), ~~strikethrough~~ and footnotes (`[^1]`).
+
+- **Code**: a fenced block with a language (` ```rust `, ` ```ts `, ` ```toml `, ` ```sql `, ...)
+  is highlighted when the site is built, so it works without JavaScript; the colours come from CSS
+  classes in the stylesheet. A block without a language, or in a language adrmap does not know,
+  stays plain.
+- **Diagrams**: a ` ```mermaid ` block is drawn as a [Mermaid](https://mermaid.js.org/) diagram in
+  the browser. Mermaid is embedded in adrmap (no CDN) and only pages with a diagram load it. If a
+  diagram has a syntax error, the page shows its source with the error message; without JavaScript
+  the source is shown.
+
+  ````markdown
+  ```mermaid
+  graph TD; Client-->API; API-->Postgres
+  ```
+  ````
+
+- **Images and attachments**: put them in the ADR directory or a subdirectory of it and link them
+  relative to the ADR, e.g. `docs/adr/img/arch.png`:
+
+  ```markdown
+  ![Architecture](./img/arch.png)
+  [The vendor's offer (PDF)](./files/offer.pdf)
+  ```
+
+  Every file in the ADR directories that is not Markdown (and not hidden, like `.DS_Store`) is
+  copied into the site under `adr/`, so these links work on the built site, from `file://` and in
+  `preview`. In `preview`, replacing an image reloads the page.
+
 ## Validation
 
 Every ADR is checked on each `build` and `preview`. These are **errors**:
@@ -214,13 +281,17 @@ Every ADR is checked on each `build` and `preview`. These are **errors**:
 - a `supersedes` entry that is not the id of an existing ADR
 - the same ADR id in two ADR directories
 
-A file name that does not follow `YYYYMMDD-slug.md` is only a **warning**.
+These are only **warnings**:
+
+- a file name that does not follow `YYYYMMDD-slug.md`
+- a relative link or image whose file does not exist (`![](./img/nincs.png)`)
 
 Problems go to stderr, one per line, as `file[:line]: message`, e.g.
 
 ```text
 docs/adr/20261201-use-postgres.md: unknown status "foo" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)
 docs/adr/use-redis.md: warning: file name `use-redis.md` does not follow the YYYYMMDD-slug.md pattern
+docs/adr/20261201-use-postgres.md:24: warning: image not found: ./img/nincs.png
 ```
 
 ### In CI
@@ -265,6 +336,9 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 The HTML templates live in `templates/`, the stylesheet, the site script (`app.js`), the preview reload script and the vendored search engine (`assets/vendor/`) in `assets/`; all are compiled into the binary.
+`assets/vendor/mermaid.min.js` is Mermaid, copied unmodified from the npm package (version and
+checksum in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)); to update it, replace the file with
+`dist/mermaid.min.js` of the new release and update that entry.
 Releasing is described in [CONTRIBUTING.md](CONTRIBUTING.md#release).
 
 ## License

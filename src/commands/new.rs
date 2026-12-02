@@ -10,9 +10,11 @@ use chrono::{Local, NaiveDate};
 use clap::Args;
 
 use crate::adr::{Adr, Status};
+use crate::commands::supersede::mark_superseded;
 use crate::config::Config;
 use crate::editor::open_in_editor;
 use crate::prompt::{self, NewInput};
+use crate::repo::Project;
 use crate::slug::slugify;
 
 const MADR_BODY: &str = include_str!("../../templates/adr/madr.md");
@@ -42,6 +44,9 @@ pub struct NewArgs {
     /// Do not open an editor
     #[arg(long)]
     pub no_edit: bool,
+    /// An older ADR this one supersedes (id or unique part of it); it becomes `superseded`
+    #[arg(long, value_name = "ADR")]
+    pub supersedes: Vec<String>,
 }
 
 pub fn run(root: &Path, args: NewArgs) -> Result<()> {
@@ -67,7 +72,7 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
              or run it in an interactive terminal"
         );
     };
-    let (path, shown) = create(root, input, args.date, args.dir)?;
+    let (path, shown) = create(root, input, args.date, args.dir, &args.supersedes)?;
     if args.edit || (interactive && !args.no_edit) {
         if let Err(err) = open_in_editor(&path) {
             eprintln!("warning: {err:#}; the ADR was kept");
@@ -83,6 +88,7 @@ fn create(
     input: NewInput,
     date: Option<NaiveDate>,
     dir: Option<PathBuf>,
+    supersedes: &[String],
 ) -> Result<(PathBuf, String)> {
     let title = input.title.as_str();
     let slug = slugify(title);
@@ -100,6 +106,21 @@ fn create(
         }
     };
     let date = date.unwrap_or_else(|| Local::now().date_naive());
+    // Resolved before anything is written, so a bad reference creates no file.
+    let project = if supersedes.is_empty() {
+        None
+    } else {
+        Some(Project::load(root)?.project)
+    };
+    let mut superseded: Vec<&Adr> = Vec::new();
+    if let Some(project) = &project {
+        for reference in supersedes {
+            let old = project.resolve(reference)?;
+            if !superseded.iter().any(|a| a.id == old.id) {
+                superseded.push(old);
+            }
+        }
+    }
 
     let abs_dir = root.join(&dir);
     std::fs::create_dir_all(&abs_dir)
@@ -114,7 +135,7 @@ fn create(
         date,
         tags: input.tags,
         deciders: input.deciders,
-        supersedes: Vec::new(),
+        supersedes: superseded.iter().map(|a| a.id.clone()).collect(),
         body: MADR_BODY.to_string(),
     };
     let content = adr.to_markdown();
@@ -131,6 +152,9 @@ fn create(
             Ok(mut file) => {
                 file.write_all(content.as_bytes())
                     .with_context(|| format!("cannot write {}", path.display()))?;
+                for old in &superseded {
+                    mark_superseded(old)?;
+                }
                 // `/` on every OS, like `init`: the same output for scripts everywhere.
                 let dir = dir.to_string_lossy();
                 let shown = format!("{}/{id}.md", dir.trim_end_matches(['/', '\\']));

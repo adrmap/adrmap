@@ -7,10 +7,15 @@
 //! index.html               overview: ADR count by status, latest decision
 //! adr/<id>/index.html      one page per ADR
 //! assets/style.css
-//! assets/app.js            client-side navigation, the mobile menu and the search
+//! assets/app.js            client-side navigation, the mobile menu, the search and Mermaid rendering
 //! assets/vendor/minisearch.js   the search engine (MIT, see THIRD_PARTY_LICENSES)
 //! search-index.js          the search index, see [`search`]
+//! assets/mermaid.min.js    only when an ADR has a Mermaid diagram; only those pages load it
+//! adr/<rel>                the attachments of the ADR directories (images, PDFs, ...)
 //! ```
+//!
+//! An attachment `docs/adr/img/arch.png` lands at `adr/img/arch.png`, so `./img/arch.png` in an
+//! ADR works as `../img/arch.png` from `adr/<id>/index.html` (see [`crate::markdown`]).
 //!
 //! Every page carries the sidebar timeline (ADRs by month, newest first), rendered at build time,
 //! so the site works without JavaScript. Every link is relative, so the site works from `file://`
@@ -22,10 +27,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use minijinja::value::{Serde, Value};
 use minijinja::{context, Environment};
-use pulldown_cmark::{html, Options, Parser};
 use serde::Serialize;
 
 use crate::adr::{Adr, Status};
+use crate::markdown::{self, RenderCtx};
 use crate::repo::Project;
 use crate::validate::Diagnostic;
 
@@ -37,6 +42,10 @@ const ADR: &str = include_str!("../../templates/adr.html");
 const STYLE: &str = include_str!("../../assets/style.css");
 const APP_JS: &str = include_str!("../../assets/app.js");
 const MINISEARCH_JS: &str = include_str!("../../assets/vendor/minisearch.js");
+const MERMAID_JS: &str = include_str!("../../assets/vendor/mermaid.min.js");
+
+/// Where an ADR page is (`adr/<id>/index.html`) relative to the copy of its ADR directory (`adr/`).
+const ADR_PAGE: RenderCtx = RenderCtx { link_prefix: "../" };
 
 /// Every status, in lifecycle order (the order of the overview on the home page).
 const STATUSES: [Status; 6] = [
@@ -76,6 +85,15 @@ pub fn group_by_month(adrs: &[Adr]) -> Vec<MonthGroup<'_>> {
     groups
 }
 
+/// A link to another ADR, by title.
+#[derive(Debug, Serialize)]
+struct AdrLink<'a> {
+    id: &'a str,
+    /// The id when there is no such ADR.
+    title: &'a str,
+    exists: bool,
+}
+
 #[derive(Debug, Serialize)]
 struct StatusCount {
     status: Status,
@@ -110,13 +128,12 @@ impl Site {
 
 /// Renders the whole site into memory. `diagnostics` are shown in a warning
 /// banner on top of every page: `preview` passes them, `build` passes none.
-pub fn render(project: &Project, diagnostics: &[Diagnostic]) -> Result<Site> {
+pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Site> {
     let mut env = environment()?;
     let problems: Vec<String> = diagnostics.iter().map(|d| d.to_string()).collect();
     let errors = diagnostics.iter().filter(|d| d.is_error()).count();
     env.add_global("problems", Value::from(problems));
     env.add_global("problem_errors", errors);
-    let ids: Vec<&str> = project.adrs.iter().map(|a| a.id.as_str()).collect();
     let name = &project.config.project.name;
     // Serialized once: every page shares the same sidebar data.
     let groups = Value::from(Serde(group_by_month(&project.adrs)));
@@ -126,6 +143,12 @@ pub fn render(project: &Project, diagnostics: &[Diagnostic]) -> Result<Site> {
     site.add("assets/app.js", APP_JS);
     site.add("assets/vendor/minisearch.js", MINISEARCH_JS);
     site.add("search-index.js", search::index_script(&project.adrs));
+    // Before the pages: an attachment never replaces a page.
+    for (src, rel) in &project.assets {
+        let content =
+            std::fs::read(src).with_context(|| format!("cannot read {}", src.display()))?;
+        site.add(Path::new("adr").join(rel), content);
+    }
 
     let status_counts: Vec<StatusCount> = STATUSES
         .iter()
@@ -144,20 +167,49 @@ pub fn render(project: &Project, diagnostics: &[Diagnostic]) -> Result<Site> {
     })?;
     site.add("index.html", index);
 
+    let by_id: BTreeMap<&str, &Adr> = project.adrs.iter().map(|a| (a.id.as_str(), a)).collect();
+    let link = |id: &'a str| match by_id.get(id) {
+        Some(adr) => AdrLink {
+            id,
+            title: &adr.title,
+            exists: true,
+        },
+        None => AdrLink {
+            id,
+            title: id,
+            exists: false,
+        },
+    };
     let template = env.get_template("adr.html")?;
+    let mut any_mermaid = false;
     for adr in &project.adrs {
+        let body = markdown::render(&adr.body, &ADR_PAGE);
+        any_mermaid |= body.has_mermaid;
+        let supersedes: Vec<AdrLink> = adr.supersedes.iter().map(|id| link(id)).collect();
+        let superseded_by: Vec<AdrLink> = project
+            .superseded_by
+            .get(&adr.id)
+            .into_iter()
+            .flatten()
+            .map(|id| link(id))
+            .collect();
         let page = template
             .render(context! {
                 project_name => name,
                 root => Value::from_safe_string("../../".to_string()),
                 adr => Serde(adr),
-                body_html => markdown_to_html(&adr.body),
-                ids => Serde(&ids),
+                body_html => body.html,
+                has_mermaid => body.has_mermaid,
+                supersedes => Serde(&supersedes),
+                superseded_by => Serde(&superseded_by),
                 groups => groups.clone(),
                 active => &adr.id,
             })
             .with_context(|| format!("cannot render ADR {}", adr.id))?;
         site.add(Path::new("adr").join(&adr.id).join("index.html"), page);
+    }
+    if any_mermaid {
+        site.add("assets/mermaid.min.js", MERMAID_JS);
     }
     Ok(site)
 }
@@ -168,20 +220,6 @@ fn environment() -> Result<Environment<'static>> {
     env.add_template("index.html", INDEX)?;
     env.add_template("adr.html", ADR)?;
     Ok(env)
-}
-
-/// The Markdown extensions of ADR bodies, for the pages and the search index alike.
-fn markdown_options() -> Options {
-    Options::ENABLE_TABLES
-        | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-}
-
-fn markdown_to_html(markdown: &str) -> String {
-    let mut out = String::new();
-    html::push_html(&mut out, Parser::new_ext(markdown, markdown_options()));
-    out
 }
 
 #[cfg(test)]
@@ -223,12 +261,5 @@ mod tests {
     #[test]
     fn groups_nothing_into_no_groups() {
         assert!(group_by_month(&[]).is_empty());
-    }
-
-    #[test]
-    fn renders_markdown_with_tables() {
-        let html = markdown_to_html("## Context\n\n| a | b |\n|---|---|\n| 1 | 2 |\n");
-        assert!(html.contains("<h2>Context</h2>"), "{html}");
-        assert!(html.contains("<table>"), "{html}");
     }
 }
