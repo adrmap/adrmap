@@ -132,7 +132,7 @@ fn preview_serves_site_and_rerenders_on_change() {
     let built =
         fs::read_to_string(tmp.path().join(format!(".adrmap/out/adr/{id}/index.html"))).unwrap();
     let (_, served) = get(preview.port, &format!("/adr/{id}/"));
-    let script_start = served.find("<script>").unwrap();
+    let script_start = served.rfind("<script>").unwrap();
     let script_end =
         script_start + served[script_start..].find("</script>\n").unwrap() + "</script>\n".len();
     let stripped = format!("{}{}", &served[..script_start], &served[script_end..]);
@@ -270,4 +270,50 @@ fn preview_serves_attachments_and_reloads_when_one_changes() {
     wait_until("the new PDF", || {
         get(preview.port, "/adr/files/spec.pdf").0 == 200
     });
+}
+
+#[test]
+fn preview_warns_about_a_missing_logo_and_follows_config_changes() {
+    let tmp = TempDir::new().unwrap();
+    init(tmp.path());
+    let config = tmp.path().join("adrmap.toml");
+    fs::write(
+        &config,
+        "[project]\nname = \"Acme\"\nlogo = \"docs/nincs.svg\"\n",
+    )
+    .unwrap();
+    let preview = start_preview(tmp.path(), 0);
+
+    // A missing logo does not stop the preview: a warning banner, no logo.
+    let (status, index) = get(preview.port, "/");
+    assert_eq!(status, 200);
+    assert!(
+        index.contains("adrmap.toml: project.logo: file not found: docs&#x2f;nincs.svg"),
+        "{index}"
+    );
+    assert!(!index.contains("site-logo"), "{index}");
+    let stderr = preview.stderr.lock().unwrap().clone();
+    assert!(stderr.contains("adrmap.toml: project.logo: file not found: docs/nincs.svg"));
+    assert!(!stderr.contains("invalid ADRs"), "{stderr}");
+    assert!(!index.contains("invalid ADRs"), "{index}");
+
+    // Fixing the config re-renders with the new name and logo.
+    fs::write(tmp.path().join("docs/logo.svg"), "<svg>logo</svg>").unwrap();
+    fs::write(
+        &config,
+        "[project]\nname = \"Acme Platform\"\nlogo = \"docs/logo.svg\"\n",
+    )
+    .unwrap();
+    wait_until("the new name", || {
+        get(preview.port, "/")
+            .1
+            .contains("<title>Acme Platform</title>")
+    });
+    let index = get(preview.port, "/").1;
+    assert!(index.contains("src=\"./assets/logo.svg\""), "{index}");
+    assert!(!index.contains("problems"), "{index}");
+    assert_eq!(
+        get(preview.port, "/assets/logo.svg"),
+        (200, "<svg>logo</svg>".to_string())
+    );
 }

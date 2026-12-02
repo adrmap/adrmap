@@ -10,6 +10,8 @@
 //! assets/app.js            client-side navigation, the mobile menu, the search and Mermaid rendering
 //! assets/vendor/minisearch.js   the search engine (MIT, see THIRD_PARTY_LICENSES)
 //! search-index.js          the search index, see [`search`]
+//! assets/logo.<ext>       the `project.logo` of adrmap.toml, when set
+//! assets/favicon.<ext>    the `project.favicon`; without one the logo, else the built-in icon
 //! assets/mermaid.min.js    only when an ADR has a Mermaid diagram; only those pages load it
 //! adr/<rel>                the attachments of the ADR directories (images, PDFs, ...)
 //! ```
@@ -30,6 +32,7 @@ use minijinja::{context, Environment};
 use serde::Serialize;
 
 use crate::adr::{Adr, Status};
+use crate::config::is_hex_color;
 use crate::markdown::{self, RenderCtx};
 use crate::repo::Project;
 use crate::validate::Diagnostic;
@@ -43,6 +46,7 @@ const STYLE: &str = include_str!("../../assets/style.css");
 const APP_JS: &str = include_str!("../../assets/app.js");
 const MINISEARCH_JS: &str = include_str!("../../assets/vendor/minisearch.js");
 const MERMAID_JS: &str = include_str!("../../assets/vendor/mermaid.min.js");
+const FAVICON_SVG: &str = include_str!("../../assets/favicon.svg");
 
 /// Where an ADR page is (`adr/<id>/index.html`) relative to the copy of its ADR directory (`adr/`).
 const ADR_PAGE: RenderCtx = RenderCtx { link_prefix: "../" };
@@ -111,6 +115,24 @@ impl Site {
         self.files.insert(path.into(), content.into());
     }
 
+    /// Copies the image at `path` to `assets/<name>.<ext>` and returns that
+    /// path; `None` when there is no such file.
+    fn add_image(&mut self, path: Option<&Path>, name: &str) -> Result<Option<String>> {
+        let Some(path) = path.filter(|p| p.is_file()) else {
+            return Ok(None);
+        };
+        let content =
+            std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+        // Only a plain extension: the path goes into the HTML unescaped.
+        let ext = path.extension().and_then(|e| e.to_str());
+        let rel = match ext.filter(|e| e.bytes().all(|b| b.is_ascii_alphanumeric())) {
+            Some(ext) => format!("assets/{name}.{}", ext.to_ascii_lowercase()),
+            None => format!("assets/{name}"),
+        };
+        self.add(rel.as_str(), content);
+        Ok(Some(rel))
+    }
+
     /// Writes every file into `out_dir`.
     pub fn write_to(&self, out_dir: &Path) -> Result<()> {
         for (rel, content) in &self.files {
@@ -131,10 +153,11 @@ impl Site {
 pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Site> {
     let mut env = environment()?;
     let problems: Vec<String> = diagnostics.iter().map(|d| d.to_string()).collect();
-    let errors = diagnostics.iter().filter(|d| d.is_error()).count();
+    let errors = diagnostics.iter().filter(|d| d.is_adr_error()).count();
     env.add_global("problems", Value::from(problems));
     env.add_global("problem_errors", errors);
-    let name = &project.config.project.name;
+    let config = &project.config;
+    let name = &config.project.name;
     // Serialized once: every page shares the same sidebar data.
     let groups = Value::from(Serde(group_by_month(&project.adrs)));
     let mut site = Site::default();
@@ -143,6 +166,17 @@ pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Si
     site.add("assets/app.js", APP_JS);
     site.add("assets/vendor/minisearch.js", MINISEARCH_JS);
     site.add("search-index.js", search::index_script(&project.adrs));
+    // Theming. A missing file or a bad colour is a diagnostic: left out here, so preview still works.
+    let logo = site.add_image(config.project.logo.as_deref(), "logo")?;
+    let favicon = site.add_image(config.project.favicon.as_deref(), "favicon")?;
+    let favicon = favicon.or_else(|| logo.clone()).unwrap_or_else(|| {
+        site.add("assets/favicon.svg", FAVICON_SVG);
+        "assets/favicon.svg".to_string()
+    });
+    env.add_global("logo", logo.map(Value::from_safe_string));
+    env.add_global("favicon", Value::from_safe_string(favicon));
+    let primary_color = config.theme.primary_color.as_deref();
+    env.add_global("primary_color", primary_color.filter(|c| is_hex_color(c)));
     // Before the pages: an attachment never replaces a page.
     for (src, rel) in &project.assets {
         let content =

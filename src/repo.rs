@@ -43,7 +43,11 @@ impl Project {
         }
 
         let mut adrs: Vec<Adr> = Vec::new();
-        let mut diagnostics = Vec::new();
+        let mut diagnostics = config.diagnostics(root);
+        // From here on relative to the working directory, like the ADR paths.
+        for image in [&mut config.project.logo, &mut config.project.favicon] {
+            *image = image.as_ref().map(|p| root.join(p));
+        }
         let mut seen: HashMap<String, PathBuf> = HashMap::new();
         // The configured template file is not an ADR, wherever it is.
         let template = config.adr.template.as_ref().map(|t| root.join(t));

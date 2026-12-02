@@ -203,6 +203,12 @@ page, so links can be shared and refreshed, and the site works with JavaScript o
 from `file://`. In those cases links are ordinary page loads. On narrow screens the timeline folds
 away behind a **Menu** button.
 
+### Dark mode
+
+The site follows the system's light or dark setting. The switch in the header picks **System**,
+**Light** or **Dark**; the choice is saved in the browser (`localStorage`) and kept across reloads,
+without a light flash on load. Code blocks, Mermaid diagrams and status badges have colours for both.
+
 ### Search
 
 The search box on top of the timeline finds ADRs by title and full text, right in the browser:
@@ -352,7 +358,9 @@ jobs:
 
 ```toml
 [project]
-name = "my-project"     # site title, defaults to the directory name
+name = "my-project"     # site title (header and browser tab), defaults to the directory name
+logo = "docs/logo.svg"  # image in the header, relative to the repository root; unset: no logo
+favicon = "docs/icon.png" # browser tab icon; defaults to the logo, else the adrmap icon
 
 [adr]
 dirs = ["docs/adr"]     # ADR directories, relative to the repository root
@@ -360,7 +368,17 @@ template = "madr"       # template of new ADRs: madr | nygard | path of a file
 
 [build]
 out_dir = ".adrmap/out" # where `adrmap build` writes the site
+
+[theme]
+primary_color = "#e4572e" # colour of links and highlights, #rgb or #rrggbb (light and dark mode)
 ```
+
+The logo and favicon are copied into the site (`assets/logo.<ext>`, `assets/favicon.<ext>`), so
+they show from `file://` too. A logo or favicon that does not exist, or a `primary_color` that is not
+`#rgb`/`#rrggbb`, is an error like an invalid ADR: `build` fails with exit code 1
+(`adrmap.toml: project.logo: file not found: docs/nincs.svg`), `preview` shows it in the warning
+banner and leaves the setting out. Pick a `primary_color` readable on both white and dark
+backgrounds.
 
 ## Development
 

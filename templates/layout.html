@@ -4,7 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ project_name }}{% endblock %}</title>
+  <script>
+    // Before the CSS, so a saved light/dark choice applies on the first paint (no flash).
+    try { var t = localStorage.getItem("adrmap-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+  </script>
+  <link rel="icon" href="{{ root }}{{ favicon }}">
   <link rel="stylesheet" href="{{ root }}assets/style.css">
+{%- if primary_color %}
+  <style>:root { --primary: {{ primary_color }}; }</style>
+{%- endif %}
   <script src="{{ root }}assets/app.js"></script>
   <script src="{{ root }}assets/vendor/minisearch.js" defer></script>
   <script src="{{ root }}search-index.js" defer></script>
@@ -25,8 +33,17 @@
     <button class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false">
       <span aria-hidden="true">&#9776;</span> Menu
     </button>
-    <a class="site-title" href="{{ root }}index.html">{{ project_name }}</a>
+    <a class="site-title" href="{{ root }}index.html">
+{%- if logo %}<img class="site-logo" src="{{ root }}{{ logo }}" alt="">{% endif %}{{ project_name }}</a>
     <span class="site-subtitle">Architecture Decision Records</span>
+    <label class="theme-switch" hidden>
+      <span class="visually-hidden">Color theme</span>
+      <select id="theme" class="theme-select">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
   </header>
   <div class="layout">
     <nav id="sidebar" class="sidebar" aria-label="Decisions">

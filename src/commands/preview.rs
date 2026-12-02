@@ -154,7 +154,7 @@ fn report(diagnostics: &[Diagnostic]) {
     for diagnostic in diagnostics {
         eprintln!("{diagnostic}");
     }
-    if diagnostics.iter().any(Diagnostic::is_error) {
+    if diagnostics.iter().any(Diagnostic::is_adr_error) {
         eprintln!("(invalid ADRs are left out of the preview until they are fixed)");
     }
 }
