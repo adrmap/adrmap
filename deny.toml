@@ -1,0 +1,43 @@
+# cargo-deny configuration: `cargo deny check` (runs in CI, see .github/workflows/ci.yml).
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+# RustSec advisory database. Vulnerabilities always fail the check.
+unmaintained = "all"
+yanked = "deny"
+# Unmaintained crates with no maintained drop-in replacement yet (no vulnerability reported).
+# Each entry is reviewed when the dependency that pulls it in is replaced.
+ignore = [
+    # unsafe-libyaml (archived), via serde_yaml_ng: front-matter parsing.
+    { id = "RUSTSEC-2024-0449", reason = "unmaintained, no safe upgrade; via serde_yaml_ng" },
+    # bincode 1.x, via syntect (syntax highlighting dumps); not used by adrmap directly.
+    { id = "RUSTSEC-2025-0141", reason = "unmaintained, no safe upgrade; transitive via syntect" },
+    # chrono, used for ADR dates.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no safe upgrade; replacing chrono is a separate change" },
+]
+
+[licenses]
+# Only the permissive licences used by the current dependency tree.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+]
+# confidence-threshold: default (0.8)
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

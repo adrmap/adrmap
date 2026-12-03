@@ -429,6 +429,18 @@ checksum in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)); to update it, replace
 `dist/mermaid.min.js` of the new release and update that entry.
 Releasing is described in [CONTRIBUTING.md](CONTRIBUTING.md#release).
 
+### Dependencies & security
+
+Dependabot opens weekly pull requests for Cargo dependencies (minor and patch updates grouped in
+one PR, majors separately) and for GitHub Actions. CI runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
+against `deny.toml`: RustSec advisories (vulnerable, unmaintained or yanked crates), allowed licences
+and crates.io as the only source. Run it locally before adding or updating a dependency:
+
+```sh
+cargo install cargo-deny --locked
+cargo deny check
+```
+
 ## License
 
 [Apache-2.0](LICENSE)
