@@ -221,6 +221,36 @@ page, so links can be shared and refreshed, and the site works with JavaScript o
 from `file://`. In those cases links are ordinary page loads. On narrow screens the timeline folds
 away behind a **Menu** button.
 
+### Themes
+
+`[theme] style` in `adrmap.toml` picks one of five built-in looks. Every style has the same features:
+timeline, search, filters, dark mode, logo and `primary_color`. Only the design and the home page
+differ.
+
+```toml
+[theme]
+style = "timeline"   # default | docs | timeline | dashboard | editorial
+```
+
+| Style | Look |
+|---|---|
+| `default` | Today's simple two-panel site (also used when `style` is unset). |
+| `docs` | A documentation-site look: top bar with the search in the middle, quiet sidebar, roomy type. The home page shows status chips and the recent decisions as cards. |
+| `timeline` | The timeline is the hero: a line with status-coloured dots and cards in the sidebar, the whole history as one large timeline on the home page, and a metadata card on top of every ADR. |
+| `dashboard` | App-like: a compact dark sidebar and a home page with status tiles, recent decisions, a tag cloud, the deciders and a card grid. |
+| `editorial` | Typography first: system serif fonts, a narrow column, minimal chrome, and the metadata in a margin column on wide screens. |
+
+| Style | Home page | ADR page |
+|---|---|---|
+| `default` | <img src="docs/themes/default/1-home-desktop-light.png" alt="default style, home page" width="400"> | <img src="docs/themes/default/2-adr-desktop-light.png" alt="default style, ADR page" width="400"> |
+| `docs` | <img src="docs/themes/docs/1-home-desktop-light.png" alt="docs style, home page" width="400"> | <img src="docs/themes/docs/2-adr-desktop-light.png" alt="docs style, ADR page" width="400"> |
+| `timeline` | <img src="docs/themes/timeline/1-home-desktop-light.png" alt="timeline style, home page" width="400"> | <img src="docs/themes/timeline/2-adr-desktop-light.png" alt="timeline style, ADR page" width="400"> |
+| `dashboard` | <img src="docs/themes/dashboard/1-home-desktop-light.png" alt="dashboard style, home page" width="400"> | <img src="docs/themes/dashboard/2-adr-desktop-light.png" alt="dashboard style, ADR page" width="400"> |
+| `editorial` | <img src="docs/themes/editorial/1-home-desktop-light.png" alt="editorial style, home page" width="400"> | <img src="docs/themes/editorial/2-adr-desktop-light.png" alt="editorial style, ADR page" width="400"> |
+
+More screenshots (dark mode, search with filters, mobile) are in [docs/themes](docs/themes). They
+are made from the demo project in `demo/` with `python3 scripts/theme-screenshots.py`.
+
 ### Dark mode
 
 The site follows the system's light or dark setting. The switch in the header picks **System**,
@@ -480,11 +510,13 @@ out_dir = ".adrmap/out" # where `adrmap build` writes the site
 
 [theme]
 primary_color = "#e4572e" # colour of links and highlights, #rgb or #rrggbb (light and dark mode)
+style = "default"       # look of the site: default | docs | timeline | dashboard | editorial,
+                        # see Themes
 ```
 
 The logo and favicon are copied into the site (`assets/logo.<ext>`, `assets/favicon.<ext>`), so
-they show from `file://` too. A logo or favicon that does not exist, or a `primary_color` that is not
-`#rgb`/`#rrggbb`, is an error like an invalid ADR: `build` fails with exit code 1
+they show from `file://` too. A logo or favicon that does not exist, a `primary_color` that is not
+`#rgb`/`#rrggbb`, or an unknown `style` is an error like an invalid ADR: `build` fails with exit code 1
 (`adrmap.toml: project.logo: file not found: docs/nincs.svg`), `preview` shows it in the warning
 banner and leaves the setting out. Pick a `primary_color` readable on both white and dark
 backgrounds.

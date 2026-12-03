@@ -1,0 +1,13 @@
+# A demo project: the screenshots of docs/themes are made from it (scripts/theme-screenshots.py).
+# Try it: cd demo && adrmap preview
+
+[project]
+name = "Northwind Payments"
+logo = "branding/logo.svg"
+
+[adr]
+dirs = ["docs/adr"]
+
+[theme]
+# style = "timeline"          # default | docs | timeline | dashboard | editorial
+# primary_color = "#0f766e"

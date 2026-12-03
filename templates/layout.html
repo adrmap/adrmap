@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"{% if style %} data-style="{{ style }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +10,9 @@
   </script>
   <link rel="icon" href="{{ root }}{{ favicon }}">
   <link rel="stylesheet" href="{{ root }}assets/style.css">
+{%- if style %}
+  <link rel="stylesheet" href="{{ root }}assets/themes/{{ style }}.css">
+{%- endif %}
 {%- if primary_color %}
   <style>:root { --primary: {{ primary_color }}; }</style>
 {%- endif %}
@@ -19,6 +22,14 @@
   <script src="{{ root }}search-index.js" defer></script>
 {%- block head %}{% endblock %}
 </head>
+{#- The search box: in the sidebar, or in the header with the docs style. #}
+{%- macro search_box() %}
+      <div class="search" role="search" hidden>
+        <input id="search" class="search-input" type="search" placeholder="Search ADRs (press /)" aria-label="Search ADRs" aria-controls="search-results" autocomplete="off" spellcheck="false">
+        <ol id="search-results" class="timeline search-results" hidden></ol>
+        <p class="search-empty empty" role="status" hidden></p>
+      </div>
+{%- endmacro %}
 <body>
 {%- if problems %}
   <div class="problems" role="alert">
@@ -37,6 +48,7 @@
     <a class="site-title" href="{{ root }}index.html">
 {%- if logo %}<img class="site-logo" src="{{ root }}{{ logo }}" alt="">{% endif %}{{ project_name }}</a>
     <span class="site-subtitle">Architecture Decision Records</span>
+{%- if style == "docs" %}{{ search_box() }}{% endif %}
     <label class="theme-switch" hidden>
       <span class="visually-hidden">Color theme</span>
       <select id="theme" class="theme-select">
@@ -48,11 +60,7 @@
   </header>
   <div class="layout">
     <nav id="sidebar" class="sidebar" aria-label="Decisions">
-      <div class="search" role="search" hidden>
-        <input id="search" class="search-input" type="search" placeholder="Search ADRs (press /)" aria-label="Search ADRs" aria-controls="search-results" autocomplete="off" spellcheck="false">
-        <ol id="search-results" class="timeline search-results" hidden></ol>
-        <p class="search-empty empty" role="status" hidden></p>
-      </div>
+{%- if style != "docs" %}{{ search_box() }}{% endif %}
       <div class="filters" hidden>
         <details class="filter-panel">
           <summary>Filters</summary>

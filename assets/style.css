@@ -295,6 +295,8 @@ main {
   padding: 1.5rem 2rem;
 }
 main:focus { outline: none; }
+/* Lists of ADRs the filters narrowed (app.js); stronger than the display of a theme style. */
+main [hidden] { display: none !important; }
 
 .site-footer {
   padding: 1.5rem;

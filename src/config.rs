@@ -9,6 +9,9 @@ use crate::validate::{display_path, Diagnostic};
 
 pub const CONFIG_FILE: &str = "adrmap.toml";
 
+/// The values of `[theme] style`: the built-in looks of the site (see docs/themes).
+pub const THEME_STYLES: [&str; 5] = ["default", "docs", "timeline", "dashboard", "editorial"];
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
@@ -39,6 +42,9 @@ pub struct ThemeConfig {
     /// The accent colour of links and highlights, `#rgb` or `#rrggbb`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub primary_color: Option<String>,
+    /// The look of the site, one of [`THEME_STYLES`]. Unset means `default`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
 }
 
 impl ThemeConfig {
@@ -164,6 +170,18 @@ impl Config {
                 ));
             }
         }
+        if let Some(style) = &self.theme.style {
+            if !THEME_STYLES.contains(&style.as_str()) {
+                out.push(Diagnostic::error(
+                    &file,
+                    None,
+                    format!(
+                        "theme.style: unknown style {style:?} (expected one of: {})",
+                        THEME_STYLES.join(", ")
+                    ),
+                ));
+            }
+        }
         out
     }
 }
@@ -216,13 +234,14 @@ mod tests {
     fn theming_keys() {
         let config = Config::parse(
             "[project]\nname = \"Acme Platform\"\nlogo = \"docs/logo.svg\"\nfavicon = \"docs/icon.png\"\n\
-             [theme]\nprimary_color = \"#e4572e\"\n",
+             [theme]\nprimary_color = \"#e4572e\"\nstyle = \"timeline\"\n",
         )
         .unwrap();
         assert_eq!(config.project.name, "Acme Platform");
         assert_eq!(config.project.logo, Some(PathBuf::from("docs/logo.svg")));
         assert_eq!(config.project.favicon, Some(PathBuf::from("docs/icon.png")));
         assert_eq!(config.theme.primary_color.as_deref(), Some("#e4572e"));
+        assert_eq!(config.theme.style.as_deref(), Some("timeline"));
         assert_eq!(Config::parse(&config.to_toml().unwrap()).unwrap(), config);
         // Unset keys stay out of a new adrmap.toml.
         let fresh = Config::new("x").to_toml().unwrap();
@@ -273,9 +292,13 @@ mod tests {
             "[project]\nlogo = \"docs/logo.svg\"\n[theme]\nprimary_color = \"#abc\"\n",
         );
         assert_eq!(ok.unwrap().diagnostics(tmp.path()), []);
+        for style in THEME_STYLES {
+            let ok = Config::parse(&format!("[theme]\nstyle = \"{style}\"\n")).unwrap();
+            assert_eq!(ok.diagnostics(tmp.path()), [], "{style}");
+        }
 
         let bad = Config::parse(
-            "[project]\nlogo = \"docs/nincs.svg\"\nfavicon = \"x.ico\"\n[theme]\nprimary_color = \"orange\"\n",
+            "[project]\nlogo = \"docs/nincs.svg\"\nfavicon = \"x.ico\"\n[theme]\nprimary_color = \"orange\"\nstyle = \"fancy\"\n",
         )
         .unwrap();
         let shown: Vec<String> = bad
@@ -293,6 +316,7 @@ mod tests {
                 "project.logo: file not found: docs/nincs.svg",
                 "project.favicon: file not found: x.ico",
                 "theme.primary_color: invalid colour \"orange\" (expected #rgb or #rrggbb)",
+                "theme.style: unknown style \"fancy\" (expected one of: default, docs, timeline, dashboard, editorial)",
             ]
         );
     }
