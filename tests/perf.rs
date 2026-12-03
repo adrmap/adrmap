@@ -27,15 +27,28 @@ const STATUSES: &[&str] = &[
     "superseded",
 ];
 
-/// Writes `count` ADRs (frontmatter, ~1 KB of Markdown and a code block each) into `root`.
-fn generate_fixture(root: &Path, count: usize) {
-    fs::write(
-        root.join("adrmap.toml"),
-        "[project]\nname = \"perf\"\n\n[adr]\ndirs = [\"docs/adr\"]\n",
-    )
-    .unwrap();
-    let dir = root.join("docs/adr");
-    fs::create_dir_all(&dir).unwrap();
+/// Writes `count` ADRs (frontmatter, ~1 KB of Markdown and a code block each) into `root`. With
+/// `packages`, a monorepo: the ADRs are spread over `docs/adr` and `packages/<name>/docs/adr`,
+/// discovered (no `adr.dirs`), each superseding the previous one across packages.
+fn generate_fixture(root: &Path, count: usize, packages: &[&str]) {
+    let config = if packages.is_empty() {
+        "[project]\nname = \"perf\"\n\n[adr]\ndirs = [\"docs/adr\"]\n"
+    } else {
+        "[project]\nname = \"perf\"\n"
+    };
+    fs::write(root.join("adrmap.toml"), config).unwrap();
+    // Location i: `None` is the global docs/adr.
+    let locations: Vec<Option<&str>> = std::iter::once(None)
+        .chain(packages.iter().map(|p| Some(*p)))
+        .collect();
+    let location = |i: usize| locations[i % locations.len()];
+    let dir_of = |package: Option<&str>| match package {
+        Some(p) => root.join("packages").join(p).join("docs/adr"),
+        None => root.join("docs/adr"),
+    };
+    for package in &locations {
+        fs::create_dir_all(dir_of(*package)).unwrap();
+    }
     for i in 0..count {
         let day = 1 + i % 28;
         let month = 1 + (i / 28) % 12;
@@ -53,6 +66,10 @@ fn generate_fixture(root: &Path, count: usize) {
                 1 + (i - 1) % 28,
                 i - 1
             );
+            let prev = match location(i - 1) {
+                Some(package) if location(i) != Some(package) => format!("{package}/{prev}"),
+                _ => prev,
+            };
             writeln!(src, "supersedes: [{prev}]").unwrap();
         }
         src.push_str("---\n\n## Context and Problem Statement\n\n");
@@ -67,7 +84,7 @@ fn generate_fixture(root: &Path, count: usize) {
             "## Decision Outcome\n\n- Option A, because it is boring.\n- Not option B.\n\n",
         );
         src.push_str("```rust\nfn main() {\n    println!(\"decision {}\", 42);\n}\n```\n");
-        fs::write(dir.join(format!("{id}.md")), src).unwrap();
+        fs::write(dir_of(location(i)).join(format!("{id}.md")), src).unwrap();
     }
 }
 
@@ -81,8 +98,22 @@ fn adrmap_bin() -> PathBuf {
 #[test]
 #[ignore = "timing gate; run with --release -- --ignored"]
 fn build_100_adrs_within_one_second() {
+    time_build("", &[]);
+}
+
+#[test]
+#[ignore = "timing gate; run with --release -- --ignored"]
+fn build_100_adrs_in_several_packages_within_one_second() {
+    time_build(
+        ", monorepo of 4 locations",
+        &["backend", "frontend", "infra"],
+    );
+}
+
+/// Builds a generated project of [`ADR_COUNT`] ADRs and fails beyond [`LIMIT`].
+fn time_build(label: &str, packages: &[&str]) {
     let tmp = tempfile::TempDir::new().unwrap();
-    generate_fixture(tmp.path(), ADR_COUNT);
+    generate_fixture(tmp.path(), ADR_COUNT, packages);
     let bin = adrmap_bin();
 
     let start = Instant::now();
@@ -98,23 +129,32 @@ fn build_100_adrs_within_one_second() {
         "adrmap build failed:\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let pages = fs::read_dir(tmp.path().join(".adrmap/out/adr"))
-        .map(|d| d.count())
-        .unwrap_or(0);
-    assert!(
-        pages >= ADR_COUNT,
-        "expected {ADR_COUNT} ADR pages, found {pages}"
-    );
+    let pages = count_pages(&tmp.path().join(".adrmap/out/adr"));
+    assert_eq!(pages, ADR_COUNT, "expected {ADR_COUNT} ADR pages");
 
     let verdict = if elapsed <= LIMIT { "≤" } else { ">" };
     println!(
-        "{ADR_COUNT} ADR build: {:.3} s {verdict} {} s ({})",
+        "{ADR_COUNT} ADR build: {:.3} s {verdict} {} s{label} ({})",
         elapsed.as_secs_f64(),
         LIMIT.as_secs(),
         bin.display()
     );
     assert!(
         elapsed <= LIMIT,
-        "build of {ADR_COUNT} ADRs took {elapsed:?}, limit is {LIMIT:?}"
+        "build of {ADR_COUNT} ADRs{label} took {elapsed:?}, limit is {LIMIT:?}"
     );
+}
+
+/// The `index.html` files below `dir`: the ADR pages.
+fn count_pages(dir: &Path) -> usize {
+    fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .map(|p| usize::from(p.join("index.html").is_file()) + count_pages(&p))
+                .sum()
+        })
+        .unwrap_or(0)
 }

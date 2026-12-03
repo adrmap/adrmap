@@ -109,7 +109,8 @@ pub fn project_templates(root: &Path, config: &Config) -> Vec<String> {
             add(t.clone());
         }
     }
-    for dir in &config.adr.dirs {
+    for dir in crate::repo::adr_dirs(root, config).unwrap_or_default() {
+        let dir = crate::validate::display_path(&dir.path);
         let path = format!("{}/template.md", dir.trim_end_matches(['/', '\\']));
         if root.join(&path).is_file() {
             add(path);
@@ -126,6 +127,7 @@ mod tests {
     fn adr(title: &str) -> Adr {
         Adr {
             id: "20261201-x".into(),
+            package: None,
             path: PathBuf::from("docs/adr/20261201-x.md"),
             title: title.into(),
             status: Status::Draft,

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use crate::adr::Adr;
+use crate::adr::{Adr, AdrKey};
 use crate::markdown;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -81,7 +81,8 @@ pub fn display_path(path: &Path) -> String {
 
 /// The rules that look across ADRs, plus the file name convention and missing attachments.
 pub fn validate(adrs: &[Adr]) -> Vec<Diagnostic> {
-    let ids: HashSet<&str> = adrs.iter().map(|a| a.id.as_str()).collect();
+    let keys: HashSet<AdrKey> = adrs.iter().map(Adr::key).collect();
+    let packages: HashSet<&str> = adrs.iter().filter_map(|a| a.package.as_deref()).collect();
     let mut out = Vec::new();
     for adr in adrs {
         if !is_conventional_id(&adr.id) {
@@ -93,14 +94,18 @@ pub fn validate(adrs: &[Adr]) -> Vec<Diagnostic> {
                 ),
             ));
         }
-        for target in &adr.supersedes {
-            if !ids.contains(target.as_str()) {
-                out.push(Diagnostic::error(
-                    &adr.path,
-                    None,
-                    format!("supersedes unknown ADR {target}"),
-                ));
+        let targets = adr.supersedes_keys(|k| keys.contains(k));
+        for (target, written) in targets.iter().zip(&adr.supersedes) {
+            if keys.contains(target) {
+                continue;
             }
+            let message = match target.package.as_deref() {
+                Some(package) if !packages.contains(package) => {
+                    format!("supersedes unknown ADR {written} (there is no package `{package}`)")
+                }
+                _ => format!("supersedes unknown ADR {written}"),
+            };
+            out.push(Diagnostic::error(&adr.path, None, message));
         }
         out.extend(missing_links(adr));
     }
@@ -176,6 +181,44 @@ mod tests {
         assert_eq!(
             diags[0].to_string(),
             "docs/adr/20260101-a.md: supersedes unknown ADR 20990101-nincs"
+        );
+    }
+
+    fn in_package(package: &str, id: &str, supersedes: &[&str]) -> Adr {
+        Adr {
+            package: Some(package.to_string()),
+            ..adr(id, supersedes)
+        }
+    }
+
+    #[test]
+    fn supersedes_across_packages() {
+        let adrs = [
+            in_package("backend", "20261101-use-mysql", &[]),
+            in_package("backend", "20261102-b", &["20261101-use-mysql"]),
+            in_package(
+                "frontend",
+                "20261201-c",
+                &["backend/20261101-use-mysql", "20260101-g"],
+            ),
+            adr("20260101-g", &[]),
+        ];
+        assert_eq!(validate(&adrs), []);
+
+        let diags = validate(&[
+            in_package("frontend", "20261201-a", &["20261101-use-mysql"]),
+            in_package("frontend", "20261201-b", &["backend/20261101-x"]),
+            in_package("frontend", "20261201-c", &["nincs/20261101-x"]),
+            in_package("backend", "20261101-y", &[]),
+        ]);
+        let shown: Vec<String> = diags.iter().map(|d| d.message.clone()).collect();
+        assert_eq!(
+            shown,
+            [
+                "supersedes unknown ADR 20261101-use-mysql",
+                "supersedes unknown ADR backend/20261101-x",
+                "supersedes unknown ADR nincs/20261101-x (there is no package `nincs`)",
+            ]
         );
     }
 

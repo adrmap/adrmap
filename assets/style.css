@@ -337,6 +337,17 @@ main:focus { outline: none; }
   font-size: 0.85rem;
 }
 
+/* The package of an ADR in a monorepo: an outlined badge next to the status. */
+.package {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .back { margin-top: 0; }
 
 .adr-metadata {

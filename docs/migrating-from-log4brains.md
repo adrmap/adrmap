@@ -28,10 +28,12 @@ happy, delete `.log4brains.yml.bak` and remove `log4brains` from your `devDepend
 | log4brains                       | adrmap                     |
 | -------------------------------- | -------------------------- |
 | `project.name`                   | `[project] name`           |
-| `project.adrFolder`              | first entry of `[adr] dirs` |
-| `project.packages[].adrFolder`   | further entries of `[adr] dirs` |
+| `project.adrFolder`              | `[adr] dirs`               |
+| `project.packages[]`             | `[[adr.packages]]`: `name`, and `adrFolder` as `dir` |
 
-`tz` and the other package fields are not used. The old file is renamed to `.log4brains.yml.bak`,
+The ADRs of a package become ADRs of that package on the site (`adr/<package>/<id>/`, see
+[Monorepos](../README.md#monorepos)). A package without a `name` becomes a further entry of
+`[adr] dirs`. `tz` and the other package fields (`path`) are not used. The old file is renamed to `.log4brains.yml.bak`,
 not deleted.
 
 **Every ADR** (`*.md` in the ADR folders): the first `# Title` heading and the metadata list below
@@ -102,5 +104,4 @@ skipped, so it is safe on a half-migrated project, but `.log4brains.yml` must be
 - Only log4brains' default MADR layout is understood: the metadata list must be right below the
   first `# Title`. A list item with another key (e.g. `- Owner: ...`) ends the list; it and the
   items after it stay in the body.
-- Packages (monorepos) become plain ADR directories; the package names are not kept.
 - There is no command to undo the migration: use git.

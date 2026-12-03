@@ -27,6 +27,19 @@ pub struct L4bConfig {
     /// The ADR folders, relative to the project root, without `./` or a trailing `/`:
     /// `project.adrFolder` first, then the `adrFolder` of each package.
     pub adr_dirs: Vec<String>,
+    /// The packages with a name and an ADR folder, as (name, folder): their ADRs become the
+    /// ADRs of that package (`[[adr.packages]]`).
+    pub packages: Vec<(String, String)>,
+}
+
+impl L4bConfig {
+    /// The package of the ADR folder `dir` (one of `adr_dirs`), `None` for a global one.
+    pub fn package_of(&self, dir: &str) -> Option<String> {
+        self.packages
+            .iter()
+            .find(|(_, d)| d == dir)
+            .map(|(name, _)| name.clone())
+    }
 }
 
 #[derive(Deserialize)]
@@ -47,23 +60,30 @@ struct RawProject {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawPackage {
+    #[serde(default)]
+    name: String,
     adr_folder: Option<String>,
 }
 
 pub fn parse_l4b_config(src: &str) -> Result<L4bConfig> {
     let raw: RawConfig = serde_yaml_ng::from_str(src).context("invalid YAML")?;
-    let folders = raw.project.adr_folder.into_iter().chain(
-        raw.project
-            .packages
-            .into_iter()
-            .filter_map(|p| p.adr_folder),
-    );
+    let project_folder = raw.project.adr_folder.map(|f| (String::new(), f));
+    let package_folders = raw
+        .project
+        .packages
+        .into_iter()
+        .filter_map(|p| Some((p.name.trim().to_string(), p.adr_folder?)));
     let mut adr_dirs: Vec<String> = Vec::new();
-    for folder in folders {
+    let mut packages: Vec<(String, String)> = Vec::new();
+    for (name, folder) in project_folder.into_iter().chain(package_folders) {
         let dir = normalize_dir(&folder);
-        if !dir.is_empty() && !adr_dirs.contains(&dir) {
-            adr_dirs.push(dir);
+        if dir.is_empty() || adr_dirs.contains(&dir) {
+            continue;
         }
+        if !name.is_empty() && !packages.iter().any(|(n, _)| *n == name) {
+            packages.push((name, dir.clone()));
+        }
+        adr_dirs.push(dir);
     }
     if adr_dirs.is_empty() {
         bail!("no `project.adrFolder` (or package `adrFolder`) found");
@@ -71,6 +91,7 @@ pub fn parse_l4b_config(src: &str) -> Result<L4bConfig> {
     Ok(L4bConfig {
         name: raw.project.name.trim().to_string(),
         adr_dirs,
+        packages,
     })
 }
 
@@ -282,6 +303,15 @@ mod tests {
         .unwrap();
         assert_eq!(config.name, "Demo");
         assert_eq!(config.adr_dirs, ["docs/adr", "packages/backend/adr"]);
+        assert_eq!(
+            config.packages,
+            [("backend".to_string(), "packages/backend/adr".to_string())]
+        );
+        assert_eq!(
+            config.package_of("packages/backend/adr").as_deref(),
+            Some("backend")
+        );
+        assert_eq!(config.package_of("docs/adr"), None);
     }
 
     #[test]

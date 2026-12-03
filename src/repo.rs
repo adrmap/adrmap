@@ -1,27 +1,42 @@
 //! Loading a project: the config and every ADR in its ADR directories.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
+use ignore::WalkBuilder;
 
-use crate::adr::Adr;
+use crate::adr::{Adr, AdrKey};
 use crate::config::Config;
 use crate::validate::{display_path, validate, Diagnostic};
 
 /// Markdown files in an ADR directory that are not ADRs (index.md: the log4brains home page).
 const IGNORED_FILES: &[&str] = &["readme.md", "template.md", "index.md"];
 
+/// The pattern of discovered ADR directories: `docs/adr` anywhere in the repository.
+const ADR_DIR_PATTERN: &str = "docs/adr";
+
+/// An ADR directory and the package its ADRs belong to (`None`: global ADRs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdrDir {
+    pub package: Option<String>,
+    /// Relative to the project root.
+    pub path: PathBuf,
+}
+
 #[derive(Debug)]
 pub struct Project {
     pub config: Config,
+    /// The ADR directories, configured or discovered; global ones first.
+    pub dirs: Vec<AdrDir>,
     /// Newest first.
     pub adrs: Vec<Adr>,
     /// The attachments (images, PDFs, ...): every file in the ADR directories and their
-    /// subdirectories that is not Markdown or hidden, as (path, path relative to its ADR directory).
+    /// subdirectories that is not Markdown or hidden, as (path, path relative to its ADR
+    /// directory, below the package name for a package: `backend/img/arch.png`).
     pub assets: Vec<(PathBuf, PathBuf)>,
-    /// The inverse of `supersedes`: ADR id → ids of the ADRs that supersede it, newest first.
-    pub superseded_by: HashMap<String, Vec<String>>,
+    /// The inverse of `supersedes`: ADR → the ADRs that supersede it, newest first.
+    pub superseded_by: HashMap<AdrKey, Vec<AdrKey>>,
 }
 
 /// A loaded project plus every problem found in its ADRs. Invalid ADRs are left
@@ -48,14 +63,24 @@ impl Project {
         for image in [&mut config.project.logo, &mut config.project.favicon] {
             *image = image.as_ref().map(|p| root.join(p));
         }
-        let mut seen: HashMap<String, PathBuf> = HashMap::new();
+        let mut seen: HashMap<AdrKey, PathBuf> = HashMap::new();
         // The configured template file is not an ADR, wherever it is.
         let template = config.adr.template.as_ref().map(|t| root.join(t));
         let mut assets = Vec::new();
         let out_dir = root.join(&config.build.out_dir);
-        for dir in &config.adr.dirs {
-            let dir = root.join(dir);
-            collect_assets(&dir, Path::new(""), &out_dir, &mut assets)?;
+        let dirs = adr_dirs(root, &config)?;
+        if dirs.is_empty() {
+            bail!(
+                "no ADR directory found: there is no {ADR_DIR_PATTERN} in {}; create one, \
+                 or set adr.dirs in {}",
+                root.display(),
+                crate::config::CONFIG_FILE
+            );
+        }
+        for adr_dir in &dirs {
+            let dir = root.join(&adr_dir.path);
+            let prefix = Path::new(adr_dir.package.as_deref().unwrap_or(""));
+            collect_assets(&dir, prefix, &out_dir, &mut assets)?;
             for path in adr_files(&dir)? {
                 if template.as_deref().is_some_and(|t| same_file(t, &path)) {
                     continue;
@@ -71,30 +96,36 @@ impl Project {
                         continue;
                     }
                 };
-                let adr = match Adr::parse(&path, &src) {
+                let mut adr = match Adr::parse(&path, &src) {
                     Ok(adr) => adr,
                     Err(errors) => {
                         diagnostics.extend(errors);
                         continue;
                     }
                 };
-                if let Some(other) = seen.get(&adr.id) {
+                adr.package = adr_dir.package.clone();
+                if let Some(other) = seen.get(&adr.key()) {
                     diagnostics.push(Diagnostic::error(
                         &path,
                         None,
                         format!(
                             "duplicate ADR id `{}`, also used by {}",
-                            adr.id,
+                            adr.key(),
                             display_path(relative(root, other))
                         ),
                     ));
                     continue;
                 }
-                seen.insert(adr.id.clone(), path);
+                seen.insert(adr.key(), path);
                 adrs.push(adr);
             }
         }
-        adrs.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.id.cmp(&a.id)));
+        adrs.sort_by(|a, b| {
+            b.date
+                .cmp(&a.date)
+                .then_with(|| b.id.cmp(&a.id))
+                .then_with(|| b.package.cmp(&a.package))
+        });
 
         assets.sort_by(|a: &(PathBuf, PathBuf), b| a.1.cmp(&b.1));
 
@@ -109,6 +140,7 @@ impl Project {
         Ok(LoadResult {
             project: Project {
                 config,
+                dirs,
                 adrs,
                 assets,
                 superseded_by,
@@ -118,16 +150,40 @@ impl Project {
     }
 
     /// Finds an ADR by its id (`20261101-use-mysql`), its slug (`use-mysql`) or a unique part of
-    /// its id (`mysql`). A path to the file (`docs/adr/20261101-use-mysql.md`) works too.
-    /// Several matches on the same level are an error that lists them.
+    /// its id (`mysql`); `backend/…` looks only in the package `backend`. A path to the file
+    /// (`docs/adr/20261101-use-mysql.md`) works too. Several matches on the same level are an error
+    /// that lists them.
     pub fn resolve(&self, reference: &str) -> Result<&Adr> {
         let reference = reference.trim();
-        let key = match reference.strip_suffix(".md") {
-            Some(_) => Path::new(reference)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(reference),
-            None => reference,
+        let (candidates, key): (Vec<&Adr>, &str) = match reference.strip_suffix(".md") {
+            Some(_) => {
+                let path = Path::new(reference);
+                if let Some(adr) = self.adrs.iter().find(|a| same_file(&a.path, path)) {
+                    return Ok(adr);
+                }
+                let stem = path.file_stem().and_then(|s| s.to_str());
+                (self.adrs.iter().collect(), stem.unwrap_or(reference))
+            }
+            None => match reference.split_once('/') {
+                Some((package, rest)) => {
+                    let in_package: Vec<&Adr> = self
+                        .adrs
+                        .iter()
+                        .filter(|a| a.package.as_deref() == Some(package))
+                        .collect();
+                    if in_package.is_empty() {
+                        return Err(match self.packages().as_slice() {
+                            [] => anyhow!("unknown package `{package}` in `{reference}`: this project has no packages"),
+                            names => anyhow!(
+                                "unknown package `{package}` in `{reference}`, packages: {}",
+                                names.join(", ")
+                            ),
+                        });
+                    }
+                    (in_package, rest)
+                }
+                None => (self.adrs.iter().collect(), reference),
+            },
         };
         let slug = |id: &str| match id.split_once('-') {
             Some((date, slug)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => {
@@ -140,32 +196,135 @@ impl Project {
                 !key.is_empty() && a.id.contains(key)
             }];
         for matches in levels {
-            let mut found: Vec<&Adr> = self.adrs.iter().filter(|a| matches(a)).collect();
+            let mut found: Vec<&Adr> = candidates.iter().copied().filter(|a| matches(a)).collect();
             match found.len() {
                 0 => continue,
                 1 => return Ok(found[0]),
                 _ => {
-                    found.sort_by(|a, b| a.id.cmp(&b.id));
-                    let ids: Vec<&str> = found.iter().map(|a| a.id.as_str()).collect();
+                    found.sort_by_key(|a| a.key());
+                    let keys: Vec<String> = found.iter().map(|a| a.key().to_string()).collect();
                     return Err(anyhow!(
                         "ambiguous ADR reference `{reference}`, candidates: {}",
-                        ids.join(", ")
+                        keys.join(", ")
                     ));
                 }
             }
         }
         Err(anyhow!("ADR not found: {reference}"))
     }
+
+    /// The package names of the project's ADR directories, sorted.
+    pub fn packages(&self) -> Vec<&str> {
+        package_names(&self.dirs)
+    }
 }
 
-/// ADR id → ids of the ADRs that list it in `supersedes`, in the order of `adrs`.
-fn superseded_by(adrs: &[Adr]) -> HashMap<String, Vec<String>> {
-    let mut map: HashMap<String, Vec<String>> = HashMap::new();
+/// The package names of `dirs`, sorted, each once.
+pub fn package_names(dirs: &[AdrDir]) -> Vec<&str> {
+    let mut names: Vec<&str> = dirs.iter().filter_map(|d| d.package.as_deref()).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The ADR directories of a project: `adr.dirs` (global) and `adr.packages` of the config, or,
+/// when neither is set, the discovered ones ([`discover_adr_dirs`]) outside the site's output.
+/// A package name that is not usable in a URL or two packages with the same name are an error.
+pub fn adr_dirs(root: &Path, config: &Config) -> Result<Vec<AdrDir>> {
+    let dirs = if config.adr.discovers() {
+        let out_dir = root.join(&config.build.out_dir);
+        let mut found = discover_adr_dirs(root);
+        found.retain(|d| !root.join(&d.path).starts_with(&out_dir));
+        found
+    } else {
+        let global = config.adr.dirs.iter().flatten().map(|dir| AdrDir {
+            package: None,
+            path: PathBuf::from(dir),
+        });
+        let packages = config.adr.packages.iter().map(|p| AdrDir {
+            package: Some(p.name.trim().to_string()),
+            path: PathBuf::from(&p.dir),
+        });
+        global.chain(packages).collect()
+    };
+    let mut seen: HashMap<&str, &Path> = HashMap::new();
+    for dir in &dirs {
+        let Some(name) = dir.package.as_deref() else {
+            continue;
+        };
+        if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '?', '#', '%']) {
+            bail!(
+                "invalid package name `{name}` ({}): it must not be empty, start with `.` or \
+                 contain `/`, `\\`, `?`, `#` or `%`",
+                display_path(&dir.path)
+            );
+        }
+        if let Some(other) = seen.insert(name, &dir.path) {
+            bail!(
+                "two ADR directories of package `{name}`: {} and {}; name the packages with \
+                 [[adr.packages]] in {}",
+                display_path(other),
+                display_path(&dir.path),
+                crate::config::CONFIG_FILE
+            );
+        }
+    }
+    Ok(dirs)
+}
+
+/// Every `docs/adr` directory below `root`, skipping what `.gitignore` ignores (also outside a
+/// git repository), hidden directories (`.git/`) and directories inside an ADR directory. The
+/// package is the name of the directory holding `docs/adr` (`packages/backend/docs/adr` →
+/// `backend`); `root/docs/adr` has none. Global first, then by path.
+pub fn discover_adr_dirs(root: &Path) -> Vec<AdrDir> {
+    let base = root.to_path_buf();
+    let walker = WalkBuilder::new(root)
+        .hidden(true)
+        .git_ignore(true)
+        .git_global(false)
+        .require_git(false)
+        .filter_entry(move |entry| {
+            let rel = entry.path().strip_prefix(&base).unwrap_or(entry.path());
+            // Not inside an ADR directory: its subdirectories are attachments.
+            !rel.ancestors()
+                .skip(1)
+                .any(|a| a.ends_with(ADR_DIR_PATTERN))
+        })
+        .build();
+    let mut found = Vec::new();
+    for entry in walker.flatten() {
+        if !entry.file_type().is_some_and(|t| t.is_dir()) {
+            continue;
+        }
+        let rel = entry.path().strip_prefix(root).unwrap_or(entry.path());
+        if !rel.ends_with(ADR_DIR_PATTERN) {
+            continue;
+        }
+        let holder = rel.parent().and_then(Path::parent).unwrap_or(Path::new(""));
+        let package = holder.file_name().map(|n| n.to_string_lossy().into_owned());
+        found.push(AdrDir {
+            package,
+            path: rel.to_path_buf(),
+        });
+    }
+    found.sort_by(|a, b| {
+        a.package
+            .is_some()
+            .cmp(&b.package.is_some())
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    found
+}
+
+/// ADR → the ADRs that list it in `supersedes`, in the order of `adrs`.
+fn superseded_by(adrs: &[Adr]) -> HashMap<AdrKey, Vec<AdrKey>> {
+    let keys: HashSet<AdrKey> = adrs.iter().map(Adr::key).collect();
+    let mut map: HashMap<AdrKey, Vec<AdrKey>> = HashMap::new();
     for adr in adrs {
-        for old in &adr.supersedes {
-            let newer = map.entry(old.clone()).or_default();
-            if !newer.contains(&adr.id) {
-                newer.push(adr.id.clone());
+        for old in adr.supersedes_keys(|k| keys.contains(k)) {
+            let newer = map.entry(old).or_default();
+            if !newer.contains(&adr.key()) {
+                newer.push(adr.key());
             }
         }
     }
@@ -196,7 +355,7 @@ fn adr_files(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
@@ -315,9 +474,168 @@ mod tests {
     #[test]
     fn missing_adr_dir_is_an_error() {
         let tmp = tempfile::tempdir().unwrap();
-        write(&tmp.path().join("adrmap.toml"), "");
+        write(
+            &tmp.path().join("adrmap.toml"),
+            "[adr]\ndirs = [\"docs/adr\"]\n",
+        );
         let err = Project::load(tmp.path()).unwrap_err();
         assert!(err.to_string().contains("cannot read ADR directory"));
+        // Discovery that finds nothing.
+        write(&tmp.path().join("adrmap.toml"), "");
+        let err = Project::load(tmp.path()).unwrap_err();
+        assert!(
+            err.to_string().starts_with("no ADR directory found"),
+            "{err}"
+        );
+    }
+
+    fn dirs_of(found: &[AdrDir]) -> Vec<(Option<&str>, String)> {
+        found
+            .iter()
+            .map(|d| (d.package.as_deref(), display_path(&d.path)))
+            .collect()
+    }
+
+    #[test]
+    fn discovers_docs_adr_dirs_and_respects_gitignore() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join(".gitignore"), "node_modules\n/build/\n");
+        for dir in [
+            "docs/adr",
+            "packages/backend/docs/adr",
+            "packages/frontend/docs/adr",
+            "node_modules/foo/docs/adr",
+            "build/docs/adr",
+            ".hidden/docs/adr",
+            // Inside an ADR directory: attachments, not another package.
+            "docs/adr/files/docs/adr",
+            // Not the pattern.
+            "packages/other/adr",
+            "packages/other/doc/adr",
+        ] {
+            write(&root.join(dir).join("x.md"), "");
+        }
+        assert_eq!(
+            dirs_of(&discover_adr_dirs(root)),
+            [
+                (None, "docs/adr".to_string()),
+                (Some("backend"), "packages/backend/docs/adr".to_string()),
+                (Some("frontend"), "packages/frontend/docs/adr".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn configured_dirs_turn_discovery_off() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("docs/adr/x.md"), "");
+        write(&root.join("packages/backend/docs/adr/x.md"), "");
+        let config = |src: &str| Config::parse(src).unwrap();
+        let found = |src: &str| dirs_of(&adr_dirs(root, &config(src)).unwrap()).len();
+        assert_eq!(found(""), 2);
+        assert_eq!(found("[adr]\ndirs = [\"docs/adr\"]\n"), 1);
+        let packages = adr_dirs(
+            root,
+            &config("[[adr.packages]]\nname = \"api\"\ndir = \"services/api/adr\"\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            dirs_of(&packages),
+            [(Some("api"), "services/api/adr".to_string())]
+        );
+    }
+
+    #[test]
+    fn duplicate_or_invalid_package_names_are_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("packages/backend/docs/adr/x.md"), "");
+        write(&root.join("services/backend/docs/adr/x.md"), "");
+        let err = adr_dirs(root, &Config::default()).unwrap_err().to_string();
+        assert!(
+            err.starts_with("two ADR directories of package `backend`: packages/backend/docs/adr and services/backend/docs/adr"),
+            "{err}"
+        );
+        let config = Config::parse("[[adr.packages]]\nname = \"a?b\"\ndir = \"x\"\n").unwrap();
+        let err = adr_dirs(root, &config).unwrap_err().to_string();
+        assert!(err.starts_with("invalid package name `a?b`"), "{err}");
+    }
+
+    fn monorepo() -> (tempfile::TempDir, Project) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("adrmap.toml"), "");
+        let adr = |rel: &str, supersedes: &str| {
+            write(
+                &root.join(rel),
+                &format!("---\ntitle: T\nstatus: accepted\ndate: 2026-12-01\nsupersedes: [{supersedes}]\n---\n"),
+            )
+        };
+        adr("docs/adr/20261001-global.md", "");
+        adr("packages/backend/docs/adr/20261101-use-mysql.md", "");
+        adr(
+            "packages/backend/docs/adr/20261201-use-postgres.md",
+            "20261101-use-mysql",
+        );
+        adr(
+            "packages/frontend/docs/adr/20261201-use-postgres.md",
+            "backend/20261101-use-mysql",
+        );
+        let loaded = Project::load(root).unwrap();
+        assert_eq!(loaded.diagnostics, []);
+        (tmp, loaded.project)
+    }
+
+    #[test]
+    fn loads_a_monorepo_with_packages() {
+        let (_tmp, p) = monorepo();
+        let mut keys: Vec<String> = p.adrs.iter().map(|a| a.key().to_string()).collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "20261001-global",
+                "backend/20261101-use-mysql",
+                "backend/20261201-use-postgres",
+                "frontend/20261201-use-postgres",
+            ]
+        );
+        assert_eq!(p.packages(), ["backend", "frontend"]);
+        let k = AdrKey::parse;
+        assert_eq!(
+            p.superseded_by[&k("backend/20261101-use-mysql")],
+            [
+                k("frontend/20261201-use-postgres"),
+                k("backend/20261201-use-postgres")
+            ]
+        );
+    }
+
+    #[test]
+    fn resolve_across_packages() {
+        let (_tmp, p) = monorepo();
+        let key = |r: &str| p.resolve(r).unwrap().key().to_string();
+        assert_eq!(
+            key("backend/20261201-use-postgres"),
+            "backend/20261201-use-postgres"
+        );
+        assert_eq!(key("frontend/postgres"), "frontend/20261201-use-postgres");
+        assert_eq!(key("mysql"), "backend/20261101-use-mysql");
+        assert_eq!(key("global"), "20261001-global");
+        assert_eq!(
+            p.resolve("use-postgres").unwrap_err().to_string(),
+            "ambiguous ADR reference `use-postgres`, candidates: backend/20261201-use-postgres, frontend/20261201-use-postgres"
+        );
+        assert_eq!(
+            p.resolve("nincs/x").unwrap_err().to_string(),
+            "unknown package `nincs` in `nincs/x`, packages: backend, frontend"
+        );
+        assert_eq!(
+            p.resolve("frontend/mysql").unwrap_err().to_string(),
+            "ADR not found: frontend/mysql"
+        );
     }
 
     #[test]
@@ -397,8 +715,12 @@ mod tests {
             ("20260102-b", "20260101-a"),
             ("20260103-c", "20260101-a, 20260101-a"),
         ]);
-        assert_eq!(p.superseded_by["20260101-a"], ["20260103-c", "20260102-b"]);
-        assert!(!p.superseded_by.contains_key("20260102-b"));
+        let k = AdrKey::parse;
+        assert_eq!(
+            p.superseded_by[&k("20260101-a")],
+            [k("20260103-c"), k("20260102-b")]
+        );
+        assert!(!p.superseded_by.contains_key(&k("20260102-b")));
     }
 
     #[test]

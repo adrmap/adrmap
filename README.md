@@ -107,7 +107,10 @@ and prints only its path, so it is easy to script (e.g. `$EDITOR "$(adrmap new "
 - `--status <status>`: one of `draft` (default), `proposed`, `accepted`, `rejected`, `deprecated`, `superseded`.
 - `--tags a,b` and `--deciders "Alice,Bob Smith"`: comma-separated lists.
 - `--date YYYY-MM-DD`: the decision date, default today.
-- `--dir <dir>`: the ADR directory, default the first of `adr.dirs` in `adrmap.toml`.
+- `--dir <dir>`: the ADR directory, default the first of `adr.dirs` in `adrmap.toml` (or the
+  discovered `docs/adr` in the root, see [Monorepos](#monorepos)).
+- `--package <name>`: in a monorepo, write into the ADR directory of that package
+  (`--package backend` → `packages/backend/docs/adr/…`). An unknown name fails and lists the packages.
 - `--template <madr|nygard|path>`: the template, default `adr.template` in `adrmap.toml`, else `madr`.
 - `--edit` / `--no-edit`: open (or don't open) the new file in your editor. With a title the
   default is not to open it.
@@ -199,7 +202,8 @@ adrmap new "Use CockroachDB" --supersedes use-postgres
 - `adrmap new … --supersedes <adr>` does the same while creating the new ADR.
 
 An `<adr>` is its id (`20261101-use-mysql`), its slug (`use-mysql`), any unique part of the id
-(`mysql`) or the path of its file. If several ADRs match, the command fails and lists them.
+(`mysql`) or the path of its file. In a monorepo `backend/use-mysql` looks only in the package
+`backend`. If several ADRs match, the command fails and lists them.
 
 On the website a superseded ADR has a banner on top, "Superseded by Use Postgres", linking to its
 replacement, and both ADRs link to each other under *Supersedes* and *Superseded by*.
@@ -239,8 +243,8 @@ embedded in the binary like every other asset.
 
 ### Filters
 
-Under the search box, **Filters** opens a panel that narrows the timeline by status, tags, deciders
-and a date range (both ends included). The values come from the ADRs, with the number of ADRs for
+Under the search box, **Filters** opens a panel that narrows the timeline by package (in a
+[monorepo](#monorepos)), status, tags, deciders and a date range (both ends included). The values come from the ADRs, with the number of ADRs for
 each. Values of one kind are alternatives (`accepted` or `proposed`), different kinds must all match
 (`accepted` and tagged `db`), and the search only finds ADRs inside the filtered set. The active
 filters show as chips under the panel: remove them one by one, or all at once with
@@ -252,10 +256,76 @@ stays as you move between ADRs:
 ```text
 https://example.org/adrs/?status=accepted&tag=db
 https://example.org/adrs/?decider=Alice&from=2026-11-01&to=2026-11-30
+https://example.org/adrs/?package=backend
 ```
 
 Repeat a parameter for more values (`?tag=db&tag=infra`). On an ADR page the tags and deciders are
 links to the timeline filtered by them. Without JavaScript the panel is not shown.
+
+### Monorepos
+
+When several packages of a repository have their own ADRs, adrmap puts them all on one site.
+
+**Discovery.** Without `dirs` and `[[adr.packages]]` under `[adr]` in `adrmap.toml`, every build
+looks for the ADR directories itself: every `docs/adr` directory of the repository, at any depth.
+It skips what `.gitignore` ignores (e.g. `node_modules/`, also outside a git checkout), hidden
+directories (`.git/`) and the site's output.
+
+```text
+docs/adr/                     global ADRs (no package)
+packages/backend/docs/adr/    package "backend"
+packages/frontend/docs/adr/   package "frontend"
+node_modules/x/docs/adr/      ignored (.gitignore: node_modules)
+```
+
+`adrmap build` then reports `Rendered 4 ADRs from 3 locations`. A new ADR directory is picked up on
+the next build (restart `adrmap preview` to watch it).
+
+**Package name.** The name of the directory holding `docs/adr`: `packages/backend/docs/adr` →
+`backend`. The root `docs/adr` has no package. Two directories with the same name
+(`apps/api/docs/adr`, `services/api/docs/adr`) are an error: name them yourself.
+
+**Configured packages.** To choose the names or use other directories, list them; then nothing is
+discovered (the same holds when `dirs` is set):
+
+```toml
+[adr]
+dirs = ["docs/adr"]               # global ADRs, optional
+
+[[adr.packages]]
+name = "backend"
+dir = "services/api/decisions"
+
+[[adr.packages]]
+name = "frontend"
+dir = "web/docs/adr"
+```
+
+**On the website** each package ADR has its package as a badge in the timeline and on its page,
+and the [filters](#filters) offer a package filter. Its page is `adr/<package>/<id>/`, so two
+packages may have ADRs with the same file name (`adr/backend/20261201-use-postgres/` and
+`adr/frontend/20261201-use-postgres/`). Global ADRs keep `adr/<id>/`, so a repository with only
+`docs/adr` has the same URLs as before.
+
+**References.** In `supersedes` and on the command line an ADR of another package is
+`package/id`:
+
+```yaml
+supersedes: [backend/20261101-use-mysql]   # in a frontend ADR
+```
+
+A plain id means the ADR of the same package, or, when there is none, the global ADR with that id.
+An unknown package or id is a [validation](#validation) error. `adrmap new --supersedes` and
+`adrmap supersede` write the plain id within a package and `package/id` across packages.
+
+```sh
+adrmap new "Use GraphQL" --package frontend --supersedes backend/use-rest
+adrmap status backend/use-mysql deprecated
+```
+
+`adrmap init` in a repository that already has several `docs/adr` directories (or one in a package)
+creates only `adrmap.toml`, without `dirs`, and lists what it found; no new ADR. `adrmap migrate`
+turns the `packages` of `.log4brains.yml` into `[[adr.packages]]` with their names.
 
 ### Publishing on GitHub Pages
 
@@ -397,8 +467,13 @@ logo = "docs/logo.svg"  # image in the header, relative to the repository root; 
 favicon = "docs/icon.png" # browser tab icon; defaults to the logo, else the adrmap icon
 
 [adr]
-dirs = ["docs/adr"]     # ADR directories, relative to the repository root
+dirs = ["docs/adr"]     # ADR directories, relative to the repository root; unset (with no
+                        # [[adr.packages]]): every docs/adr is discovered, see Monorepos
 template = "madr"       # template of new ADRs: madr | nygard | path of a file
+
+[[adr.packages]]        # a package of a monorepo with its ADR directory; repeat for more
+name = "backend"
+dir = "packages/backend/docs/adr"
 
 [build]
 out_dir = ".adrmap/out" # where `adrmap build` writes the site

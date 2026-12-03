@@ -119,7 +119,7 @@ fn build_writes_filter_facets_and_links_tags_to_the_filtered_view() {
     let index: serde_json::Value = serde_json::from_str(json).unwrap();
     assert_eq!(
         index["facets"],
-        serde_json::json!({"status": {"accepted": 3}, "tags": {"demo": 3}, "deciders": {}})
+        serde_json::json!({"status": {"accepted": 3}, "tags": {"demo": 3}, "deciders": {}, "package": {}})
     );
     assert!(read(&tmp, "assets/filter.js").contains("filterAdrs"));
 

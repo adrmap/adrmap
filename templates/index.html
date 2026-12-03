@@ -13,8 +13,8 @@
 {% if latest %}
       <h2>Latest decision</h2>
       <p class="latest">
-        <a href="{{ root }}adr/{{ latest.id }}/index.html">{{ latest.title }}</a>
-        <span class="adr-meta"><time datetime="{{ latest.date }}">{{ latest.date }}</time> <span class="status status-{{ latest.status }}">{{ latest.status }}</span></span>
+        <a href="{{ root }}{{ latest | adr_url }}">{{ latest.title }}</a>
+        <span class="adr-meta"><time datetime="{{ latest.date }}">{{ latest.date }}</time> <span class="status status-{{ latest.status }}">{{ latest.status }}</span>{% if latest.package %} <span class="package">{{ latest.package }}</span>{% endif %}</span>
       </p>
 {% else %}
       <p class="empty">No ADRs yet. Create one in your ADR directory and rebuild.</p>

@@ -14,19 +14,20 @@ pub fn run(root: &Path, old: &str, new: &str) -> Result<()> {
     let project = Project::load(root)?.project;
     let old = project.resolve(old)?;
     let new = project.resolve(new)?;
-    if old.id == new.id {
-        bail!("an ADR cannot supersede itself: {}", old.id);
+    if old.key() == new.key() {
+        bail!("an ADR cannot supersede itself: {}", old.key());
     }
+    let reference = old.key().reference_from(new.package.as_deref());
     // Both edits first, so a failure leaves both files unchanged.
     let edits = [
-        edit_file(new, |src| frontmatter::add_supersedes(src, &old.id))?,
+        edit_file(new, |src| frontmatter::add_supersedes(src, &reference))?,
         edit_file(old, |src| frontmatter::set_status(src, Status::Superseded))?,
     ];
     for (path, content) in edits {
         std::fs::write(&path, content)
             .with_context(|| format!("cannot write {}", path.display()))?;
     }
-    println!("{} supersedes {}", new.id, old.id);
+    println!("{} supersedes {}", new.key(), old.key());
     Ok(())
 }
 

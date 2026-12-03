@@ -47,23 +47,35 @@ impl ThemeConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AdrConfig {
-    /// ADR directories, relative to the project root.
-    pub dirs: Vec<String>,
+    /// ADR directories of global ADRs (no package), relative to the project root. With neither
+    /// `dirs` nor `packages` set, the ADR directories are discovered: every `docs/adr` of the
+    /// repository (see [`crate::repo::discover_adr_dirs`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dirs: Option<Vec<String>>,
     /// The template of new ADRs: `madr`, `nygard` or a file path relative to the
     /// project root. Unset means `madr`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// The packages of a monorepo, each with its own ADR directory: `[[adr.packages]]`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub packages: Vec<PackageConfig>,
 }
 
-impl Default for AdrConfig {
-    fn default() -> Self {
-        AdrConfig {
-            dirs: vec!["docs/adr".to_string()],
-            template: None,
-        }
+/// `[[adr.packages]] name = "backend", dir = "packages/backend/docs/adr"`.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PackageConfig {
+    pub name: String,
+    /// The ADR directory of the package, relative to the project root.
+    pub dir: String,
+}
+
+impl AdrConfig {
+    /// Whether the ADR directories are discovered instead of configured.
+    pub fn discovers(&self) -> bool {
+        self.dirs.is_none() && self.packages.is_empty()
     }
 }
 
@@ -83,12 +95,16 @@ impl Default for BuildConfig {
 }
 
 impl Config {
-    /// A default config for a new project.
+    /// A default config for a new project: its ADRs in `docs/adr`.
     pub fn new(name: &str) -> Config {
         Config {
             project: ProjectConfig {
                 name: name.to_string(),
                 ..ProjectConfig::default()
+            },
+            adr: AdrConfig {
+                dirs: Some(vec!["docs/adr".to_string()]),
+                ..AdrConfig::default()
             },
             ..Config::default()
         }
@@ -167,7 +183,9 @@ mod tests {
     fn empty_config_uses_defaults() {
         let config = Config::parse("").unwrap();
         assert_eq!(config, Config::default());
-        assert_eq!(config.adr.dirs, ["docs/adr"]);
+        // No dirs: discovered.
+        assert_eq!(config.adr.dirs, None);
+        assert!(config.adr.discovers());
         assert_eq!(config.build.out_dir, ".adrmap/out");
     }
 
@@ -190,7 +208,7 @@ mod tests {
     fn template_is_optional() {
         let config = Config::parse("[adr]\ntemplate = \"nygard\"\n").unwrap();
         assert_eq!(config.adr.template.as_deref(), Some("nygard"));
-        assert_eq!(config.adr.dirs, ["docs/adr"]);
+        assert_eq!(config.adr.dirs, None);
         assert!(!Config::new("x").to_toml().unwrap().contains("template"));
     }
 
@@ -212,6 +230,28 @@ mod tests {
             !fresh.contains("logo") && !fresh.contains("[theme]"),
             "{fresh}"
         );
+    }
+
+    #[test]
+    fn packages() {
+        let config = Config::parse(
+            "[adr]\n[[adr.packages]]\nname = \"backend\"\ndir = \"services/api/adr\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config.adr.packages,
+            [PackageConfig {
+                name: "backend".into(),
+                dir: "services/api/adr".into()
+            }]
+        );
+        assert_eq!(config.adr.dirs, None);
+        assert!(!config.adr.discovers());
+        assert!(!Config::parse("[adr]\ndirs = []\n").unwrap().adr.discovers());
+        let src = config.to_toml().unwrap();
+        assert!(src.contains("[[adr.packages]]"), "{src}");
+        assert_eq!(Config::parse(&src).unwrap(), config);
+        assert!(!Config::new("x").to_toml().unwrap().contains("packages"));
     }
 
     #[test]

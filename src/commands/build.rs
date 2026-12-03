@@ -23,7 +23,15 @@ pub fn run(root: &Path, out: Option<PathBuf>) -> Result<()> {
     site::render(&project, &[])?.write_to(&out_dir)?;
     let count = project.adrs.len();
     let plural = if count == 1 { "" } else { "s" };
-    println!("Rendered {count} ADR{plural} to {}", out_dir.display());
+    // With several ADR directories (a monorepo), how many: "4 ADRs from 3 locations".
+    let locations = match project.dirs.len() {
+        0 | 1 => String::new(),
+        n => format!(" from {n} locations"),
+    };
+    println!(
+        "Rendered {count} ADR{plural}{locations} to {}",
+        out_dir.display()
+    );
     println!("Open {}", out_dir.join("index.html").display());
     Ok(())
 }

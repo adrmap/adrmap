@@ -55,6 +55,7 @@ test("filters round-trip through the query string", () => {
     "?status=accepted&tag=db&tag=infra&decider=Alice+Smith&from=2026-11-01&x=1",
   );
   assert.deepEqual(filters, {
+    package: [],
     status: ["accepted"],
     tag: ["db", "infra"],
     decider: ["Alice Smith"],
@@ -71,12 +72,29 @@ test("filters round-trip through the query string", () => {
 
 test("parsing drops duplicates, empty values and malformed dates", () => {
   assert.deepEqual(F.parseFilters("?tag=db&tag=db&tag=&from=yesterday&to=2026-12-01"), {
+    package: [],
     status: [],
     tag: ["db"],
     decider: [],
     from: "",
     to: "2026-12-01",
   });
+});
+
+test("the package filter keeps only that package's ADRs, never global ones", () => {
+  const mono = {
+    adrs: [
+      { id: "backend/x", package: "backend", status: "accepted", date: "2026-12-01" },
+      { id: "frontend/x", package: "frontend", status: "accepted", date: "2026-12-01" },
+      { id: "g", package: null, status: "accepted", date: "2026-12-01" },
+    ],
+  };
+  const pick = (filters) =>
+    F.filterAdrs(mono, Object.assign(F.emptyFilters(), filters)).map((a) => a.id);
+  assert.deepEqual(pick({ package: ["backend"] }), ["backend/x"]);
+  assert.deepEqual(pick({ package: ["backend", "frontend"] }), ["backend/x", "frontend/x"]);
+  assert.deepEqual(pick({}), ["backend/x", "frontend/x", "g"]);
+  assert.equal(F.toQuery(F.parseFilters("?package=backend")), "?package=backend");
 });
 
 test("facet options are alphabetical, statuses in lifecycle order", () => {

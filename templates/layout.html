@@ -69,9 +69,10 @@
         <h2 class="timeline-month">{{ group.label }}</h2>
         <ol class="timeline">
 {% for item in group.adrs %}
-          <li data-id="{{ item.id }}"><a class="timeline-link" href="{{ root }}adr/{{ item.id }}/index.html"{% if item.id == active %} aria-current="page"{% endif %}>
+{%- set key = item | adr_key %}
+          <li data-id="{{ key }}"><a class="timeline-link" href="{{ root }}{{ item | adr_url }}"{% if key == active %} aria-current="page"{% endif %}>
             <span class="timeline-title">{{ item.title }}</span>
-            <span class="timeline-meta"><time datetime="{{ item.date }}">{{ item.date }}</time> <span class="status status-{{ item.status }}">{{ item.status }}</span></span>
+            <span class="timeline-meta"><time datetime="{{ item.date }}">{{ item.date }}</time> <span class="status status-{{ item.status }}">{{ item.status }}</span>{% if item.package %} <span class="package">{{ item.package }}</span>{% endif %}</span>
           </a></li>
 {% endfor %}
         </ol>
