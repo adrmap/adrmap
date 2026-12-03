@@ -1,0 +1,12 @@
+# Demo project for the UI-variant exploration (docs/design/ui-variants).
+# Try a variant: ADRMAP_UI_VARIANT=b adrmap preview   (or [theme] variant = "b" below)
+
+[project]
+name = "Northwind Payments"
+logo = "branding/logo.svg"
+
+[adr]
+dirs = ["docs/adr"]
+
+[theme]
+# primary_color = "#0f766e"   # every variant honours it; left unset so each shows its own palette

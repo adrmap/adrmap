@@ -115,7 +115,12 @@
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
-          theme: isDark() ? "dark" : "default",
+          // DESIGN EXPLORATION: the editorial variant uses Mermaid's greyscale theme.
+          theme: isDark()
+            ? "dark"
+            : document.documentElement.getAttribute("data-variant") === "editorial"
+              ? "neutral"
+              : "default",
         });
         blocks.forEach(function (pre) {
           renderDiagram(mermaid, pre);

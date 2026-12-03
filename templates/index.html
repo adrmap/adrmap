@@ -1,5 +1,123 @@
 {% extends "layout.html" %}
+{#- DESIGN EXPLORATION: one home page per UI variant (docs/design/ui-variants); the default is the
+    current one. Only the markup differs; the data is the same for every variant. -#}
 {% block content %}
+{%- macro badge(status) %}<span class="status status-{{ status }}">{{ status }}</span>{% endmacro %}
+{%- if variant == "docs" %}
+    <section class="overview home-docs">
+      <p class="eyebrow">Decision records</p>
+      <h1>{{ project_name }}</h1>
+      <p class="lead">{{ adr_count }} architecture decisions, newest first. Search with <kbd>/</kbd>, or narrow the list with the filters in the sidebar.</p>
+      <ul class="status-summary">
+{%- for s in status_counts %}
+        <li><a href="{{ root }}index.html?status={{ s.status }}">{{ badge(s.status) }} <span class="status-count">{{ s.count }}</span></a></li>
+{%- endfor %}
+      </ul>
+      <h2>Recent decisions</h2>
+      <ul class="doc-list">
+{%- for card in cards[:6] %}
+        <li><a href="{{ root }}{{ card.adr | adr_url }}">
+          <span class="doc-list-title">{{ card.adr.title }}</span>
+          <span class="doc-list-excerpt">{{ card.excerpt }}</span>
+          <span class="doc-list-meta"><time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time> {{ badge(card.adr.status) }}</span>
+        </a></li>
+{%- endfor %}
+      </ul>
+    </section>
+{%- elif variant == "timeline" %}
+    <section class="overview home-timeline">
+      <h1>{{ project_name }}</h1>
+      <p class="overview-count">{{ adr_count }} decisions over time</p>
+      <ul class="status-summary">
+{%- for s in status_counts %}
+        <li>{{ badge(s.status) }} <span class="status-count">{{ s.count }}</span></li>
+{%- endfor %}
+      </ul>
+      <ol class="big-timeline">
+{%- for group in groups %}
+        <li class="big-timeline-month">{{ group.label }}</li>
+{%- for card in cards if card.adr.date[:7] == group.adrs[0].date[:7] %}
+        <li class="big-timeline-item marker-{{ card.adr.status }}">
+          <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time>
+          <a class="big-timeline-card" href="{{ root }}{{ card.adr | adr_url }}">
+            <span class="big-timeline-head"><strong>{{ card.adr.title }}</strong> {{ badge(card.adr.status) }}</span>
+            <span class="big-timeline-excerpt">{{ card.excerpt }}</span>
+            <span class="big-timeline-tags">{% for tag in card.adr.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</span>
+          </a>
+        </li>
+{%- endfor %}
+{%- endfor %}
+      </ol>
+    </section>
+{%- elif variant == "dashboard" %}
+    <section class="overview home-dashboard">
+      <div class="dash-head">
+        <h1>{{ project_name }}</h1>
+        <p class="overview-count">Architecture overview · {{ adr_count }} decisions</p>
+      </div>
+      <ul class="stat-tiles">
+        <li class="stat-tile stat-total"><span class="stat-num">{{ adr_count }}</span><span class="stat-label">Total</span></li>
+{%- for s in status_counts %}
+        <li class="stat-tile stat-{{ s.status }}"><a href="{{ root }}index.html?status={{ s.status }}"><span class="stat-num">{{ s.count }}</span><span class="stat-label">{{ s.status }}</span></a></li>
+{%- endfor %}
+      </ul>
+      <div class="dash-grid">
+        <section class="panel">
+          <h2>Recent decisions</h2>
+          <ol class="recent">
+{%- for card in cards[:5] %}
+            <li><a href="{{ root }}{{ card.adr | adr_url }}">{{ card.adr.title }}</a><span>{{ badge(card.adr.status) }} <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time></span></li>
+{%- endfor %}
+          </ol>
+        </section>
+        <section class="panel">
+          <h2>Tags</h2>
+          <p class="tag-cloud">
+{%- for t in tag_counts %}
+            <a class="tag cloud-{{ [t.count, 4] | min }}" href="{{ root }}index.html?tag={{ t.name | urlencode }}">{{ t.name }} <small>{{ t.count }}</small></a>
+{%- endfor %}
+          </p>
+          <h2>Deciders</h2>
+          <ul class="decider-list">
+{%- for d in decider_counts %}
+            <li><a href="{{ root }}index.html?decider={{ d.name | urlencode }}"><span class="avatar">{{ d.name[:1] }}</span>{{ d.name }}</a> <small>{{ d.count }}</small></li>
+{%- endfor %}
+          </ul>
+        </section>
+      </div>
+      <h2>All decisions</h2>
+      <ul class="card-grid">
+{%- for card in cards %}
+        <li class="card card-{{ card.adr.status }}"><a href="{{ root }}{{ card.adr | adr_url }}">
+          <span class="card-top">{{ badge(card.adr.status) }} <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time></span>
+          <strong class="card-title">{{ card.adr.title }}</strong>
+          <span class="card-excerpt">{{ card.excerpt }}</span>
+          <span class="card-tags">{% for tag in card.adr.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</span>
+        </a></li>
+{%- endfor %}
+      </ul>
+    </section>
+{%- elif variant == "editorial" %}
+    <section class="overview home-editorial">
+      <header class="masthead">
+        <p class="kicker">The decision record of</p>
+        <h1>{{ project_name }}</h1>
+        <p class="standfirst">{{ adr_count }} decisions, the reasons behind them, and what they replaced.</p>
+      </header>
+      <ol class="essay-list">
+{%- for card in cards %}
+        <li>
+          <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time>
+          <div>
+            <h2><a href="{{ root }}{{ card.adr | adr_url }}">{{ card.adr.title }}</a></h2>
+            <p>{{ card.excerpt }}</p>
+            <p class="byline">{{ badge(card.adr.status) }}{% if card.adr.deciders %} · {{ card.adr.deciders | join(", ") }}{% endif %}</p>
+          </div>
+        </li>
+{%- endfor %}
+      </ol>
+    </section>
+{%- else %}
     <section class="overview">
       <h1>{{ project_name }}</h1>
       <p class="overview-count">{{ adr_count }} architecture decision record{% if adr_count != 1 %}s{% endif %}</p>
@@ -20,4 +138,5 @@
       <p class="empty">No ADRs yet. Create one in your ADR directory and rebuild.</p>
 {% endif %}
     </section>
+{%- endif %}
 {% endblock %}

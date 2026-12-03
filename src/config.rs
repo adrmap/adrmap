@@ -39,6 +39,10 @@ pub struct ThemeConfig {
     /// The accent colour of links and highlights, `#rgb` or `#rrggbb`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub primary_color: Option<String>,
+    /// DESIGN EXPLORATION ONLY (not to be merged): the UI variant, `a`..`d` (see
+    /// docs/design/ui-variants). `ADRMAP_UI_VARIANT` overrides it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
 }
 
 impl ThemeConfig {

@@ -52,6 +52,119 @@ const MINISEARCH_JS: &str = include_str!("../../assets/vendor/minisearch.js");
 const MERMAID_JS: &str = include_str!("../../assets/vendor/mermaid.min.js");
 const FAVICON_SVG: &str = include_str!("../../assets/favicon.svg");
 
+/// DESIGN EXPLORATION ONLY: the UI variants, by letter and name, with their stylesheet.
+const VARIANTS: [(&str, &str, &str); 4] = [
+    ("a", "docs", include_str!("../../assets/variants/docs.css")),
+    (
+        "b",
+        "timeline",
+        include_str!("../../assets/variants/timeline.css"),
+    ),
+    (
+        "c",
+        "dashboard",
+        include_str!("../../assets/variants/dashboard.css"),
+    ),
+    (
+        "d",
+        "editorial",
+        include_str!("../../assets/variants/editorial.css"),
+    ),
+];
+
+/// The chosen UI variant: `ADRMAP_UI_VARIANT`, else `[theme] variant`; `a`..`d` or its name.
+fn ui_variant(
+    config: &crate::config::Config,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    let chosen = std::env::var("ADRMAP_UI_VARIANT")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| config.theme.variant.clone())?;
+    let chosen = chosen.trim().to_ascii_lowercase();
+    VARIANTS
+        .into_iter()
+        .find(|(letter, name, _)| *letter == chosen || *name == chosen)
+}
+
+/// DESIGN EXPLORATION ONLY: the first paragraph of an ADR as plain text, for the cards.
+fn excerpt(body: &str) -> String {
+    let mut text = String::new();
+    let mut in_fence = false;
+    for line in body.lines() {
+        let line = line.trim();
+        if line.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        if line.is_empty() {
+            if !text.is_empty() {
+                break;
+            }
+            continue;
+        }
+        if line.starts_with(['#', '|', '!', '-', '*', '>', '<']) {
+            if !text.is_empty() {
+                break;
+            }
+            continue;
+        }
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(line);
+    }
+    let mut plain = String::new();
+    let mut skip_url = false;
+    let mut prev = ' ';
+    for c in text.chars() {
+        match c {
+            '(' if prev == ']' => skip_url = true,
+            ')' if skip_url => skip_url = false,
+            _ if skip_url => {}
+            '*' | '`' | '_' | '[' | ']' => {}
+            c => plain.push(c),
+        }
+        prev = c;
+    }
+    if plain.chars().count() > 170 {
+        let cut: String = plain.chars().take(167).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        plain
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct Card<'a> {
+    adr: &'a Adr,
+    excerpt: String,
+}
+
+#[derive(Debug, Serialize)]
+struct NameCount {
+    name: String,
+    count: usize,
+}
+
+fn counts<'a>(values: impl Iterator<Item = &'a String>) -> Vec<NameCount> {
+    let mut map: BTreeMap<&String, usize> = BTreeMap::new();
+    for v in values {
+        *map.entry(v).or_default() += 1;
+    }
+    let mut out: Vec<NameCount> = map
+        .into_iter()
+        .map(|(name, count)| NameCount {
+            name: name.clone(),
+            count,
+        })
+        .collect();
+    out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+    out
+}
+
 /// Where an ADR page is (`adr/<id>/index.html`) relative to the copy of its ADR directory (`adr/`).
 const ADR_PAGE: RenderCtx = RenderCtx { link_prefix: "../" };
 
@@ -222,6 +335,11 @@ pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Si
     let mut site = Site::default();
 
     site.add("assets/style.css", STYLE);
+    let variant = ui_variant(config);
+    if let Some((_, name, css)) = variant {
+        site.add(format!("assets/variants/{name}.css"), css);
+    }
+    env.add_global("variant", variant.map(|(_, name, _)| name));
     site.add("assets/filter.js", FILTER_JS);
     site.add("assets/app.js", APP_JS);
     site.add("assets/vendor/minisearch.js", MINISEARCH_JS);
@@ -258,6 +376,9 @@ pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Si
         adr_count => project.adrs.len(),
         status_counts => Serde(&status_counts),
         latest => project.adrs.first().map(Serde),
+        cards => Serde(group_by_month(&project.adrs).iter().flat_map(|g| g.adrs.iter()).map(|a| Card { adr: a, excerpt: excerpt(&a.body) }).collect::<Vec<_>>()),
+        tag_counts => Serde(counts(project.adrs.iter().flat_map(|a| a.tags.iter()))),
+        decider_counts => Serde(counts(project.adrs.iter().flat_map(|a| a.deciders.iter()))),
     })?;
     site.add("index.html", index);
 
