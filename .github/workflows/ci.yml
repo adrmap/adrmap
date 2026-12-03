@@ -114,3 +114,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/test-install.ps1 target/release/adrmap.exe
+
+  # Supply-chain gate: RustSec advisories, licences, bans and sources (deny.toml).
+  cargo-deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
+        with:
+          command: check
