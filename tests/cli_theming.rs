@@ -1,4 +1,4 @@
-//! Theming from adrmap.toml: name, logo, favicon, primary colour; and the dark mode markup.
+//! Theming from adrmap.toml: name, logo, favicon, primary colour, style; and the dark mode markup.
 
 use std::fs;
 use std::path::Path;
@@ -141,4 +141,97 @@ fn invalid_primary_color_fails_the_build() {
         tmp.path(),
         "adrmap.toml: theme.primary_color: invalid colour \"orange\" (expected #rgb or #rrggbb)",
     );
+}
+
+#[test]
+fn invalid_style_fails_the_build() {
+    let tmp = project("[theme]\nstyle = \"fancy\"\n");
+    build_fails_with(
+        tmp.path(),
+        "adrmap.toml: theme.style: unknown style \"fancy\" (expected one of: default, docs, timeline, dashboard, editorial)",
+    );
+}
+
+/// The page of the one ADR `adrmap init` writes.
+fn adr_page(dir: &Path) -> String {
+    let adr = fs::read_dir(dir.join(".adrmap/out/adr"))
+        .unwrap()
+        .map(|e| e.unwrap().path().join("index.html"))
+        .find(|p| p.is_file())
+        .unwrap();
+    fs::read_to_string(adr).unwrap()
+}
+
+#[test]
+fn default_style_has_no_theme_stylesheet() {
+    for config in ["", "[theme]\nstyle = \"default\"\n"] {
+        let tmp = project(config);
+        adrmap(tmp.path()).arg("build").assert().success();
+        let index = read(tmp.path(), "index.html");
+        assert!(
+            index.starts_with("<!DOCTYPE html>\n<html lang=\"en\">"),
+            "{index}"
+        );
+        assert!(!index.contains("assets/themes/"), "{index}");
+        assert!(!tmp.path().join(".adrmap/out/assets/themes").exists());
+        // The home page of the default style.
+        assert!(index.contains("<h2>Latest decision</h2>"), "{index}");
+    }
+}
+
+#[test]
+fn every_style_adds_its_stylesheet_and_home_page() {
+    let homes = [
+        ("docs", "class=\"doc-list\""),
+        ("timeline", "class=\"big-timeline\""),
+        ("dashboard", "class=\"stat-tiles\""),
+        ("editorial", "class=\"essay-list\""),
+    ];
+    for (style, home) in homes {
+        let tmp = project(&format!(
+            "[theme]\nstyle = \"{style}\"\nprimary_color = \"#e4572e\"\n"
+        ));
+        adrmap(tmp.path()).arg("build").assert().success();
+        let index = read(tmp.path(), "index.html");
+        assert!(
+            index.contains(&format!("<html lang=\"en\" data-style=\"{style}\">")),
+            "{index}"
+        );
+        // After style.css, so it overrides it; the primary colour still applies.
+        let base = index.find("./assets/style.css").unwrap();
+        let theme = index
+            .find(&format!(
+                "<link rel=\"stylesheet\" href=\"./assets/themes/{style}.css\">"
+            ))
+            .unwrap_or_else(|| panic!("{style}: {index}"));
+        assert!(base < theme, "{style}");
+        assert!(index.contains(":root { --primary: #e4572e; }"), "{index}");
+        assert!(read(tmp.path(), &format!("assets/themes/{style}.css")).contains(style));
+        assert!(index.contains(home), "{style}: {index}");
+        // The home page lists carry the ADR ids, for the filters.
+        assert!(
+            index.contains("<main") && index[index.find("<main").unwrap()..].contains("data-id=\""),
+            "{style}: {index}"
+        );
+        let page = adr_page(tmp.path());
+        assert!(
+            page.contains(&format!("href=\"../../assets/themes/{style}.css\"")),
+            "{page}"
+        );
+    }
+}
+
+#[test]
+fn docs_style_has_the_search_in_the_header() {
+    let tmp = project("[theme]\nstyle = \"docs\"\n");
+    adrmap(tmp.path()).arg("build").assert().success();
+    let index = read(tmp.path(), "index.html");
+    let search = index.find("id=\"search\"").unwrap();
+    assert!(search < index.find("</header>").unwrap(), "{index}");
+    assert_eq!(index.matches("id=\"search\"").count(), 1);
+
+    let tmp = project("[theme]\nstyle = \"timeline\"\n");
+    adrmap(tmp.path()).arg("build").assert().success();
+    let index = read(tmp.path(), "index.html");
+    assert!(index.find("id=\"search\"").unwrap() > index.find("id=\"sidebar\"").unwrap());
 }

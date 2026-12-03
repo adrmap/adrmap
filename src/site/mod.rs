@@ -52,61 +52,37 @@ const MINISEARCH_JS: &str = include_str!("../../assets/vendor/minisearch.js");
 const MERMAID_JS: &str = include_str!("../../assets/vendor/mermaid.min.js");
 const FAVICON_SVG: &str = include_str!("../../assets/favicon.svg");
 
-/// DESIGN EXPLORATION ONLY: the UI variants, by letter and name, with their stylesheet.
-const VARIANTS: [(&str, &str, &str); 4] = [
-    ("a", "docs", include_str!("../../assets/variants/docs.css")),
+/// The stylesheets of the `[theme] style`s, by name; loaded after style.css. `default` has none.
+const THEME_CSS: [(&str, &str); 4] = [
+    ("docs", include_str!("../../assets/themes/docs.css")),
+    ("timeline", include_str!("../../assets/themes/timeline.css")),
     (
-        "b",
-        "timeline",
-        include_str!("../../assets/variants/timeline.css"),
-    ),
-    (
-        "c",
         "dashboard",
-        include_str!("../../assets/variants/dashboard.css"),
+        include_str!("../../assets/themes/dashboard.css"),
     ),
     (
-        "d",
         "editorial",
-        include_str!("../../assets/variants/editorial.css"),
+        include_str!("../../assets/themes/editorial.css"),
     ),
 ];
 
-/// The chosen UI variant: `ADRMAP_UI_VARIANT`, else `[theme] variant`; `a`..`d` or its name.
-fn ui_variant(
-    config: &crate::config::Config,
-) -> Option<(&'static str, &'static str, &'static str)> {
-    let chosen = std::env::var("ADRMAP_UI_VARIANT")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .or_else(|| config.theme.variant.clone())?;
-    let chosen = chosen.trim().to_ascii_lowercase();
-    VARIANTS
-        .into_iter()
-        .find(|(letter, name, _)| *letter == chosen || *name == chosen)
-}
+/// The longest excerpt on the home page, in characters.
+const EXCERPT_LEN: usize = 170;
 
-/// DESIGN EXPLORATION ONLY: the first paragraph of an ADR as plain text, for the cards.
+/// The first paragraph of an ADR body as plain text, for the home page: headings, lists, tables,
+/// code, quotes and HTML are skipped; emphasis and link markup is removed; cut at [`EXCERPT_LEN`].
 fn excerpt(body: &str) -> String {
     let mut text = String::new();
     let mut in_fence = false;
     for line in body.lines() {
         let line = line.trim();
-        if line.starts_with("```") {
+        if line.starts_with("```") || line.starts_with("~~~") {
             in_fence = !in_fence;
             continue;
         }
-        if in_fence {
-            continue;
-        }
-        if line.is_empty() {
-            if !text.is_empty() {
-                break;
-            }
-            continue;
-        }
-        if line.starts_with(['#', '|', '!', '-', '*', '>', '<']) {
-            if !text.is_empty() {
+        let skipped = line.is_empty() || line.starts_with(['#', '|', '!', '-', '*', '+', '>', '<']);
+        if in_fence || skipped {
+            if !text.is_empty() && !in_fence {
                 break;
             }
             continue;
@@ -116,39 +92,50 @@ fn excerpt(body: &str) -> String {
         }
         text.push_str(line);
     }
+    // `[text](url)` becomes `text`; `*`, `_` and backticks go.
     let mut plain = String::new();
-    let mut skip_url = false;
+    let mut in_url = false;
     let mut prev = ' ';
     for c in text.chars() {
         match c {
-            '(' if prev == ']' => skip_url = true,
-            ')' if skip_url => skip_url = false,
-            _ if skip_url => {}
+            '(' if prev == ']' => in_url = true,
+            ')' if in_url => in_url = false,
+            _ if in_url => {}
             '*' | '`' | '_' | '[' | ']' => {}
             c => plain.push(c),
         }
         prev = c;
     }
-    if plain.chars().count() > 170 {
-        let cut: String = plain.chars().take(167).collect();
+    if plain.chars().count() > EXCERPT_LEN {
+        let cut: String = plain.chars().take(EXCERPT_LEN - 1).collect();
         format!("{}…", cut.trim_end())
     } else {
         plain
     }
 }
 
+/// An ADR on the home page: the ADR with its excerpt.
 #[derive(Debug, Serialize)]
 struct Card<'a> {
     adr: &'a Adr,
     excerpt: String,
 }
 
+/// The cards of one month, newest first, like [`MonthGroup`].
+#[derive(Debug, Serialize)]
+struct CardGroup<'a> {
+    label: String,
+    cards: Vec<Card<'a>>,
+}
+
+/// A tag or a decider and the number of ADRs that have it.
 #[derive(Debug, Serialize)]
 struct NameCount {
     name: String,
     count: usize,
 }
 
+/// How often each value occurs, most frequent first (ties alphabetically).
 fn counts<'a>(values: impl Iterator<Item = &'a String>) -> Vec<NameCount> {
     let mut map: BTreeMap<&String, usize> = BTreeMap::new();
     for v in values {
@@ -335,11 +322,13 @@ pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Si
     let mut site = Site::default();
 
     site.add("assets/style.css", STYLE);
-    let variant = ui_variant(config);
-    if let Some((_, name, css)) = variant {
-        site.add(format!("assets/variants/{name}.css"), css);
+    // An unknown style is a diagnostic: the default look here.
+    let theme = config.theme.style.as_deref();
+    let theme = THEME_CSS.iter().find(|(name, _)| Some(*name) == theme);
+    if let Some((name, css)) = theme {
+        site.add(format!("assets/themes/{name}.css"), *css);
     }
-    env.add_global("variant", variant.map(|(_, name, _)| name));
+    env.add_global("style", theme.map(|(name, _)| *name));
     site.add("assets/filter.js", FILTER_JS);
     site.add("assets/app.js", APP_JS);
     site.add("assets/vendor/minisearch.js", MINISEARCH_JS);
@@ -369,6 +358,21 @@ pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Si
             count: project.adrs.iter().filter(|a| a.status == status).count(),
         })
         .collect();
+    let card_groups: Vec<CardGroup> = group_by_month(&project.adrs)
+        .into_iter()
+        .map(|group| CardGroup {
+            label: group.label,
+            cards: group
+                .adrs
+                .into_iter()
+                .map(|adr| Card {
+                    adr,
+                    excerpt: excerpt(&adr.body),
+                })
+                .collect(),
+        })
+        .collect();
+    let cards: Vec<&Card> = card_groups.iter().flat_map(|g| &g.cards).collect();
     let index = env.get_template("index.html")?.render(context! {
         project_name => name,
         root => Value::from_safe_string("./".to_string()),
@@ -376,7 +380,8 @@ pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Si
         adr_count => project.adrs.len(),
         status_counts => Serde(&status_counts),
         latest => project.adrs.first().map(Serde),
-        cards => Serde(group_by_month(&project.adrs).iter().flat_map(|g| g.adrs.iter()).map(|a| Card { adr: a, excerpt: excerpt(&a.body) }).collect::<Vec<_>>()),
+        cards => Serde(&cards),
+        card_groups => Serde(&card_groups),
         tag_counts => Serde(counts(project.adrs.iter().flat_map(|a| a.tags.iter()))),
         decider_counts => Serde(counts(project.adrs.iter().flat_map(|a| a.deciders.iter()))),
     })?;
@@ -512,6 +517,29 @@ mod tests {
             "../../adr/backend/20261201-use-postgres/index.html"
         );
         assert_eq!(adr_link(&global, &AdrKey::parse("y")), "../y/index.html");
+    }
+
+    #[test]
+    fn excerpt_is_the_first_paragraph_as_plain_text() {
+        let body = "## Context\n\nWe use **[Kafka](https://kafka.apache.org)** for `events`,\nsince 2026.\n\nMore text.\n";
+        assert_eq!(excerpt(body), "We use Kafka for events, since 2026.");
+        let skips =
+            "# T\n\n- a list\n\n| a | b |\n\n```rust\nlet x = 1;\n\nlet y = 2;\n```\n\nThe text.\n";
+        assert_eq!(excerpt(skips), "The text.");
+        assert_eq!(excerpt("## Only a heading\n"), "");
+        let long = excerpt(&"word ".repeat(100));
+        assert!(long.chars().count() <= EXCERPT_LEN, "{long}");
+        assert!(long.ends_with('…'), "{long}");
+    }
+
+    #[test]
+    fn counts_most_frequent_first() {
+        let values: Vec<String> = ["b", "a", "c", "a", "b", "a"].map(String::from).into();
+        let shape: Vec<(String, usize)> = counts(values.iter())
+            .into_iter()
+            .map(|c| (c.name, c.count))
+            .collect();
+        assert_eq!(shape, [("a".into(), 3), ("b".into(), 2), ("c".into(), 1)]);
     }
 
     #[test]

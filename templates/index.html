@@ -1,9 +1,10 @@
 {% extends "layout.html" %}
-{#- DESIGN EXPLORATION: one home page per UI variant (docs/design/ui-variants); the default is the
-    current one. Only the markup differs; the data is the same for every variant. -#}
+{#- One home page per `[theme] style` (see docs/themes); the default one last. Every ADR in a list
+    carries its `data-id`, so the filters (app.js) narrow the lists too; a `data-filter-group` is
+    hidden when the filters leave none of its ADRs. -#}
 {% block content %}
 {%- macro badge(status) %}<span class="status status-{{ status }}">{{ status }}</span>{% endmacro %}
-{%- if variant == "docs" %}
+{%- if style == "docs" %}
     <section class="overview home-docs">
       <p class="eyebrow">Decision records</p>
       <h1>{{ project_name }}</h1>
@@ -16,15 +17,15 @@
       <h2>Recent decisions</h2>
       <ul class="doc-list">
 {%- for card in cards[:6] %}
-        <li><a href="{{ root }}{{ card.adr | adr_url }}">
+        <li data-id="{{ card.adr | adr_key }}"><a href="{{ root }}{{ card.adr | adr_url }}">
           <span class="doc-list-title">{{ card.adr.title }}</span>
           <span class="doc-list-excerpt">{{ card.excerpt }}</span>
-          <span class="doc-list-meta"><time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time> {{ badge(card.adr.status) }}</span>
+          <span class="doc-list-meta"><time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time> {{ badge(card.adr.status) }}{% if card.adr.package %} <span class="package">{{ card.adr.package }}</span>{% endif %}</span>
         </a></li>
 {%- endfor %}
       </ul>
     </section>
-{%- elif variant == "timeline" %}
+{%- elif style == "timeline" %}
     <section class="overview home-timeline">
       <h1>{{ project_name }}</h1>
       <p class="overview-count">{{ adr_count }} decisions over time</p>
@@ -34,22 +35,26 @@
 {%- endfor %}
       </ul>
       <ol class="big-timeline">
-{%- for group in groups %}
-        <li class="big-timeline-month">{{ group.label }}</li>
-{%- for card in cards if card.adr.date[:7] == group.adrs[0].date[:7] %}
-        <li class="big-timeline-item marker-{{ card.adr.status }}">
-          <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time>
-          <a class="big-timeline-card" href="{{ root }}{{ card.adr | adr_url }}">
-            <span class="big-timeline-head"><strong>{{ card.adr.title }}</strong> {{ badge(card.adr.status) }}</span>
-            <span class="big-timeline-excerpt">{{ card.excerpt }}</span>
-            <span class="big-timeline-tags">{% for tag in card.adr.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</span>
-          </a>
-        </li>
+{%- for group in card_groups %}
+        <li class="big-timeline-group" data-filter-group>
+          <h2 class="big-timeline-month">{{ group.label }}</h2>
+          <ol class="big-timeline-items">
+{%- for card in group.cards %}
+            <li class="big-timeline-item marker-{{ card.adr.status }}" data-id="{{ card.adr | adr_key }}">
+              <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time>
+              <a class="big-timeline-card" href="{{ root }}{{ card.adr | adr_url }}">
+                <span class="big-timeline-head"><strong>{{ card.adr.title }}</strong> {{ badge(card.adr.status) }}</span>
+                <span class="big-timeline-excerpt">{{ card.excerpt }}</span>
+                <span class="big-timeline-tags">{% if card.adr.package %}<span class="package">{{ card.adr.package }}</span>{% endif %}{% for tag in card.adr.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</span>
+              </a>
+            </li>
 {%- endfor %}
+          </ol>
+        </li>
 {%- endfor %}
       </ol>
     </section>
-{%- elif variant == "dashboard" %}
+{%- elif style == "dashboard" %}
     <section class="overview home-dashboard">
       <div class="dash-head">
         <h1>{{ project_name }}</h1>
@@ -62,11 +67,11 @@
 {%- endfor %}
       </ul>
       <div class="dash-grid">
-        <section class="panel">
+        <section class="panel" data-filter-group>
           <h2>Recent decisions</h2>
           <ol class="recent">
 {%- for card in cards[:5] %}
-            <li><a href="{{ root }}{{ card.adr | adr_url }}">{{ card.adr.title }}</a><span>{{ badge(card.adr.status) }} <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time></span></li>
+            <li data-id="{{ card.adr | adr_key }}"><a href="{{ root }}{{ card.adr | adr_url }}">{{ card.adr.title }}</a><span>{{ badge(card.adr.status) }} <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time></span></li>
 {%- endfor %}
           </ol>
         </section>
@@ -88,16 +93,16 @@
       <h2>All decisions</h2>
       <ul class="card-grid">
 {%- for card in cards %}
-        <li class="card card-{{ card.adr.status }}"><a href="{{ root }}{{ card.adr | adr_url }}">
+        <li class="card card-{{ card.adr.status }}" data-id="{{ card.adr | adr_key }}"><a href="{{ root }}{{ card.adr | adr_url }}">
           <span class="card-top">{{ badge(card.adr.status) }} <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time></span>
           <strong class="card-title">{{ card.adr.title }}</strong>
           <span class="card-excerpt">{{ card.excerpt }}</span>
-          <span class="card-tags">{% for tag in card.adr.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</span>
+          <span class="card-tags">{% if card.adr.package %}<span class="package">{{ card.adr.package }}</span>{% endif %}{% for tag in card.adr.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</span>
         </a></li>
 {%- endfor %}
       </ul>
     </section>
-{%- elif variant == "editorial" %}
+{%- elif style == "editorial" %}
     <section class="overview home-editorial">
       <header class="masthead">
         <p class="kicker">The decision record of</p>
@@ -106,12 +111,12 @@
       </header>
       <ol class="essay-list">
 {%- for card in cards %}
-        <li>
+        <li data-id="{{ card.adr | adr_key }}">
           <time datetime="{{ card.adr.date }}">{{ card.adr.date }}</time>
           <div>
             <h2><a href="{{ root }}{{ card.adr | adr_url }}">{{ card.adr.title }}</a></h2>
             <p>{{ card.excerpt }}</p>
-            <p class="byline">{{ badge(card.adr.status) }}{% if card.adr.deciders %} · {{ card.adr.deciders | join(", ") }}{% endif %}</p>
+            <p class="byline">{{ badge(card.adr.status) }}{% if card.adr.package %} · {{ card.adr.package }}{% endif %}{% if card.adr.deciders %} · {{ card.adr.deciders | join(", ") }}{% endif %}</p>
           </div>
         </li>
 {%- endfor %}

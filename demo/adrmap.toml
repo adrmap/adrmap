@@ -1,5 +1,5 @@
-# Demo project for the UI-variant exploration (docs/design/ui-variants).
-# Try a variant: ADRMAP_UI_VARIANT=b adrmap preview   (or [theme] variant = "b" below)
+# A demo project: the screenshots of docs/themes are made from it (scripts/theme-screenshots.py).
+# Try it: cd demo && adrmap preview
 
 [project]
 name = "Northwind Payments"
@@ -9,4 +9,5 @@ logo = "branding/logo.svg"
 dirs = ["docs/adr"]
 
 [theme]
-# primary_color = "#0f766e"   # every variant honours it; left unset so each shows its own palette
+# style = "timeline"          # default | docs | timeline | dashboard | editorial
+# primary_color = "#0f766e"

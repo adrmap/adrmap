@@ -115,10 +115,10 @@
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
-          // DESIGN EXPLORATION: the editorial variant uses Mermaid's greyscale theme.
+          // The editorial style is greyscale, so are its diagrams.
           theme: isDark()
             ? "dark"
-            : document.documentElement.getAttribute("data-variant") === "editorial"
+            : document.documentElement.getAttribute("data-style") === "editorial"
               ? "neutral"
               : "default",
         });
@@ -234,6 +234,18 @@
   // Set by initFilters: takes the filters from the URL (after navigation or the back button).
   var filtersFromUrl = function () {};
 
+  // The lists of ADRs in <main> (the home page of a theme style) follow the filters: an element
+  // with a data-id is hidden when the filters leave its ADR out, a [data-filter-group] when the
+  // filters leave none of its ADRs.
+  function filterMain() {
+    document.querySelectorAll("main [data-id]").forEach(function (el) {
+      el.hidden = !!allowed && !allowed[el.getAttribute("data-id")];
+    });
+    document.querySelectorAll("main [data-filter-group]").forEach(function (group) {
+      group.hidden = !group.querySelector("[data-id]:not([hidden])");
+    });
+  }
+
   var current = 0; // the latest navigation; older responses are dropped
   var shownPath = null;
 
@@ -259,6 +271,7 @@
         }
         shownPath = pagePath(shown);
         document.querySelector("main").innerHTML = main.innerHTML;
+        filterMain();
         document.title = doc.title;
         renderDiagrams();
         markActive(shown);
@@ -521,6 +534,7 @@
         shown += visible;
       });
       empty.hidden = !allowed || shown > 0;
+      filterMain();
 
       chips.textContent = "";
       var chipFor = function (key, value, text) {

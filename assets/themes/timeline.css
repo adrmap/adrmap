@@ -1,4 +1,4 @@
-/* DESIGN EXPLORATION — variant B "Timeline" (not for merge).
+/* [theme] style = "timeline". Loaded after style.css: only overrides.
    The decision timeline is the hero: a vertical line with status-coloured dots and cards in the
    sidebar and on the home page, and a rich metadata card on top of every ADR. */
 :root {
@@ -159,6 +159,7 @@ main { max-width: 56rem; padding: 2rem 2.75rem 4rem; }
 .home-timeline .status-summary { margin: 1rem 0 2rem; }
 .big-timeline { list-style: none; margin: 0; padding: 0; position: relative; }
 .big-timeline::before { content: ""; position: absolute; left: 7.5rem; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.big-timeline-items { list-style: none; margin: 0; padding: 0; }
 .big-timeline-month {
   position: relative;
   text-transform: uppercase;
@@ -172,7 +173,7 @@ main { max-width: 56rem; padding: 2rem 2.75rem 4rem; }
   font-weight: 700;
   letter-spacing: 0.06em;
 }
-.big-timeline-month:first-child { margin-top: 0; }
+.big-timeline-group:first-child .big-timeline-month { margin-top: 0; }
 .big-timeline-item { position: relative; display: grid; grid-template-columns: 6.5rem 1fr; gap: 2.25rem; margin-bottom: 0.875rem; }
 .big-timeline-item time { padding-top: 0.875rem; text-align: right; color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .big-timeline-item::before {

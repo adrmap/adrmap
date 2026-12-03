@@ -1,4 +1,4 @@
-/* DESIGN EXPLORATION — variant D "Editorial" (not for merge).
+/* [theme] style = "editorial". Loaded after style.css: only overrides.
    Typography first: warm paper, serif text (system serifs only, no web fonts), a narrow measure,
    almost no chrome, and the metadata in a margin column on wide screens. */
 :root {

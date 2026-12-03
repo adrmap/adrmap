@@ -1,4 +1,4 @@
-/* DESIGN EXPLORATION — variant C "Dashboard" (not for merge).
+/* [theme] style = "dashboard". Loaded after style.css: only overrides.
    An app-like overview: dark compact sidebar, grey canvas with white panels, status tiles, recent
    decisions, a tag cloud and a card grid on the home page; ADR pages as a panel with stat tiles. */
 :root {

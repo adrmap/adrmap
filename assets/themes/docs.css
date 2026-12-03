@@ -1,6 +1,5 @@
-/* DESIGN EXPLORATION — variant A "Docs" (not for merge).
-   A modern documentation-site look: sticky top bar with a centred search, a quiet sidebar,
-   roomy typography with a narrow content column. Loaded after style.css; only overrides. */
+/* [theme] style = "docs": a documentation-site look. Sticky top bar with the search in the middle,
+   a quiet sidebar, roomy typography in a narrow column. Loaded after style.css: only overrides. */
 :root {
   --accent: var(--primary, #4f46e5);
   --fg: #18181b;
