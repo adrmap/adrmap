@@ -230,13 +230,45 @@ jobs:
         with:
           node-version: 22
           architecture: ${{ matrix.node-arch }}
+      - name: Wait for the version on the npm registry
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          platform=$(node -p 'process.platform + "-" + process.arch')
+          node -p '"node " + process.version + " " + process.platform + "-" + process.arch'
+          # A freshly published version can take minutes to show up, and npm caches the packument
+          # (including a "not found" answer), so every attempt asks the registry with --prefer-online
+          # and an empty cache directory. Gives up after ~10 minutes.
+          deadline=$(( $(date +%s) + 600 ))
+          delay=10
+          attempt=0
+          while :; do
+            attempt=$((attempt + 1))
+            missing=""
+            for pkg in "adrmap" "@adrmap/cli-$platform"; do
+              got=$(npm_config_cache="$RUNNER_TEMP/npm-cache-wait-$attempt" \
+                npm view "$pkg@$version" version --prefer-online 2>/dev/null || true)
+              if [ "$got" != "$version" ]; then missing="$missing $pkg@$version"; fi
+            done
+            rm -rf "$RUNNER_TEMP/npm-cache-wait-$attempt"
+            if [ -z "$missing" ]; then
+              echo "adrmap@$version and @adrmap/cli-$platform@$version are on the registry (attempt $attempt)"
+              break
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::still not on the npm registry after ~10 minutes:$missing"
+              exit 1
+            fi
+            echo "attempt $attempt: not visible yet:$missing; retrying in $delay s"
+            sleep "$delay"
+            delay=$(( delay * 2 > 60 ? 60 : delay * 2 ))
+          done
       - name: npx adrmap --version
         run: |
           version="${GITHUB_REF_NAME#v}"
-          node -p '"node " + process.version + " " + process.platform + "-" + process.arch'
-          # The registry can take a moment to serve a freshly published version.
-          for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            if out=$(npx --yes "adrmap@$version" --version); then break; fi
+          # --prefer-online revalidates npm's cached packument instead of trusting it; a few retries
+          # cover registry mirrors that lag a little behind the one `npm view` reached.
+          for attempt in 1 2 3 4 5; do
+            if out=$(npx --yes --prefer-online "adrmap@$version" --version); then break; fi
             echo "attempt $attempt failed, retrying in 30 s"
             sleep 30
           done
@@ -249,12 +281,12 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           mkdir "$RUNNER_TEMP/project" && cd "$RUNNER_TEMP/project"
-          npx --yes "adrmap@$version" init
-          npx --yes "adrmap@$version" build
+          npx --yes --prefer-online "adrmap@$version" init
+          npx --yes --prefer-online "adrmap@$version" build
           adr=$(find docs/adr -name '2*.md' | head -n 1)
           sed -i.bak 's/^status: .*/status: foo/' "$adr" && rm "$adr.bak"
           set +e
-          npx --yes "adrmap@$version" build
+          npx --yes --prefer-online "adrmap@$version" build
           code=$?
           set -e
           if [ "$code" != 1 ]; then
