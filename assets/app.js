@@ -9,7 +9,7 @@
 // The search runs in the browser: search-index.js (window.ADRMAP_INDEX, generated at build time)
 // is fed to the vendored MiniSearch. Both are plain <script>s, so it works from file:// too.
 //
-// The filters (status, tags, deciders, date range) narrow the timeline and the search results to
+// The filters (package, status, tags, deciders, date range) narrow the timeline and the search results to
 // the ADRs that match (assets/filter.js decides which). Their state is the query string of the
 // URL, so a filtered view can be shared; it is kept when moving between pages.
 (function () {
@@ -394,8 +394,22 @@
     if (input.value) show(input.value); // the browser restored the field
   }
 
-  var FILTER_LABELS = { status: "Status", tag: "Tags", decider: "Deciders", from: "From", to: "To" };
-  var CHIP_LABELS = { status: "Status", tag: "Tag", decider: "Decider", from: "From", to: "To" };
+  var FILTER_LABELS = {
+    package: "Packages",
+    status: "Status",
+    tag: "Tags",
+    decider: "Deciders",
+    from: "From",
+    to: "To",
+  };
+  var CHIP_LABELS = {
+    package: "Package",
+    status: "Status",
+    tag: "Tag",
+    decider: "Decider",
+    from: "From",
+    to: "To",
+  };
 
   function initFilters() {
     var F = window.ADRMAP_FILTER;

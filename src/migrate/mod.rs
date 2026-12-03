@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
 
-use crate::adr::{split_frontmatter, Adr, Status};
-use crate::config::Config;
+use crate::adr::{split_frontmatter, Adr, AdrKey, Status};
+use crate::config::{Config, PackageConfig};
 use crate::frontmatter;
 use crate::validate::{validate, Diagnostic};
 use log4brains::{parse_deciders, parse_l4b_adr, parse_status, parse_tags, L4bConfig, L4bStatus};
@@ -27,6 +27,8 @@ pub struct Plan {
 #[derive(Debug)]
 pub struct FilePlan {
     pub path: PathBuf,
+    /// The package of the ADR folder, `None` for a global one.
+    pub package: Option<String>,
     pub outcome: Outcome,
     pub warnings: Vec<String>,
 }
@@ -51,15 +53,30 @@ impl Plan {
 }
 
 /// The plan for a log4brains project: `files` are every `*.md` of its ADR folders as
-/// (path, content).
-pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String)>) -> Plan {
+/// (path, content, package of the folder).
+pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String, Option<String>)>) -> Plan {
     let mut config = Config::new(&l4b.name);
-    config.adr.dirs = l4b.adr_dirs.clone();
+    let global: Vec<String> = l4b
+        .adr_dirs
+        .iter()
+        .filter(|d| l4b.package_of(d).is_none())
+        .cloned()
+        .collect();
+    // Packages without a global folder need no `dirs`: `[[adr.packages]]` alone turns discovery off.
+    config.adr.dirs = (!global.is_empty() || l4b.packages.is_empty()).then_some(global);
+    config.adr.packages = l4b
+        .packages
+        .iter()
+        .map(|(name, dir)| PackageConfig {
+            name: name.clone(),
+            dir: dir.clone(),
+        })
+        .collect();
 
     let mut plans = Vec::new();
     // (index in plans, id of the superseding ADR)
     let mut superseded_by: Vec<(usize, String)> = Vec::new();
-    for (path, src) in files {
+    for (path, src, package) in files {
         let mut warnings = Vec::new();
         let outcome = match convert(&path, &src, &mut warnings) {
             Ok((adr, target)) => {
@@ -76,6 +93,7 @@ pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String)>) -> Plan {
         };
         plans.push(FilePlan {
             path,
+            package,
             outcome,
             warnings,
         });
@@ -83,10 +101,20 @@ pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String)>) -> Plan {
 
     for (old, target) in superseded_by {
         let old_id = file_id(&plans[old].path);
-        let new = plans.iter().position(|f| file_id(&f.path) == target);
+        let old_key = AdrKey {
+            package: plans[old].package.clone(),
+            stem: old_id.clone(),
+        };
+        // The target in the same package first.
+        let new = plans
+            .iter()
+            .position(|f| file_id(&f.path) == target && f.package == old_key.package)
+            .or_else(|| plans.iter().position(|f| file_id(&f.path) == target));
+        let reference = new.map(|i| old_key.reference_from(plans[i].package.as_deref()));
         let problem = match new.map(|i| (i, &mut plans[i].outcome)) {
             Some((_, Outcome::Migrated { content, .. })) => {
-                match frontmatter::add_supersedes(content, &old_id) {
+                let reference = reference.as_deref().unwrap_or(&old_id);
+                match frontmatter::add_supersedes(content, reference) {
                     Ok(updated) => {
                         *content = updated;
                         None
@@ -110,7 +138,8 @@ pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String)>) -> Plan {
     for file in &mut plans {
         if let Outcome::Migrated { adr, content } = &mut file.outcome {
             match Adr::parse(&file.path, content) {
-                Ok(parsed) => {
+                Ok(mut parsed) => {
+                    parsed.package = file.package.clone();
                     **adr = parsed.clone();
                     adrs.push(parsed);
                 }
@@ -225,6 +254,7 @@ fn convert(
     };
     let adr = Adr {
         id,
+        package: None,
         path: path.to_path_buf(),
         title,
         status,
@@ -252,11 +282,16 @@ mod tests {
         L4bConfig {
             name: "Demo".into(),
             adr_dirs: vec!["docs/adr".into()],
+            packages: Vec::new(),
         }
     }
 
-    fn file(name: &str, src: &str) -> (PathBuf, String) {
-        (PathBuf::from(format!("docs/adr/{name}")), src.to_string())
+    fn file(name: &str, src: &str) -> (PathBuf, String, Option<String>) {
+        (
+            PathBuf::from(format!("docs/adr/{name}")),
+            src.to_string(),
+            None,
+        )
     }
 
     fn outcome<'a>(plan: &'a Plan, name: &str) -> &'a FilePlan {

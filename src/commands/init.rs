@@ -7,8 +7,9 @@ use chrono::Local;
 
 use crate::adr::{Adr, Status};
 use crate::config::{Config, CONFIG_FILE};
-use crate::repo::dir_name;
+use crate::repo::{dir_name, discover_adr_dirs};
 use crate::templates::{self, TemplateSource};
+use crate::validate::display_path;
 
 const FIRST_ADR: &str = include_str!("../../templates/first-adr.md");
 const FIRST_ADR_NYGARD: &str = include_str!("../../templates/first-adr-nygard.md");
@@ -29,7 +30,32 @@ pub fn run(root: &Path, template: Option<String>) -> Result<()> {
     let mut config = Config::new(&dir_name(root));
     let source = templates::resolve(root, templates::chosen(template.as_deref(), &config))?;
     config.adr.template = template.map(|t| t.trim().to_string());
-    let adr_dir_rel = &config.adr.dirs[0];
+
+    // A monorepo that has ADRs already: only the config, without `adr.dirs`, so every build
+    // discovers the ADR directories.
+    let found = discover_adr_dirs(root);
+    if found.len() > 1 || found.iter().any(|d| d.package.is_some()) {
+        config.adr.dirs = None;
+        std::fs::write(&config_path, config.to_toml()?)
+            .with_context(|| format!("cannot write {}", config_path.display()))?;
+        println!("Created {CONFIG_FILE}");
+        println!();
+        println!(
+            "Found {} ADR directories (discovered on every build):",
+            found.len()
+        );
+        for dir in &found {
+            match &dir.package {
+                Some(package) => println!("  {} (package {package})", display_path(&dir.path)),
+                None => println!("  {}", display_path(&dir.path)),
+            }
+        }
+        println!();
+        println!("Next: run `adrmap build` to generate the website.");
+        return Ok(());
+    }
+
+    let adr_dir_rel = "docs/adr";
     let adr_dir = root.join(adr_dir_rel);
     let today = Local::now().date_naive();
     let adr_file = format!("{}-{FIRST_ADR_SLUG}.md", today.format("%Y%m%d"));
@@ -49,6 +75,7 @@ pub fn run(root: &Path, template: Option<String>) -> Result<()> {
         TemplateSource::File(_) => {
             let mut adr = Adr {
                 id: format!("{}-{FIRST_ADR_SLUG}", today.format("%Y%m%d")),
+                package: None,
                 path: adr_path.clone(),
                 title: FIRST_ADR_TITLE.to_string(),
                 status: Status::Accepted,

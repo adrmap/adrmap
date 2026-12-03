@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! index.html               overview: ADR count by status, latest decision
-//! adr/<id>/index.html      one page per ADR
+//! adr/<id>/index.html      one page per ADR; adr/<package>/<id>/index.html in a package (see [`adr_url`])
 //! assets/style.css
 //! assets/filter.js         the metadata filters (pure functions, used by app.js)
 //! assets/app.js            client-side navigation, the mobile menu, the search and Mermaid rendering
@@ -14,11 +14,13 @@
 //! assets/logo.<ext>       the `project.logo` of adrmap.toml, when set
 //! assets/favicon.<ext>    the `project.favicon`; without one the logo, else the built-in icon
 //! assets/mermaid.min.js    only when an ADR has a Mermaid diagram; only those pages load it
-//! adr/<rel>                the attachments of the ADR directories (images, PDFs, ...)
+//! adr/<rel>                the attachments of the ADR directories (images, PDFs, ...);
+//!                          adr/<package>/<rel> for those of a package
 //! ```
 //!
 //! An attachment `docs/adr/img/arch.png` lands at `adr/img/arch.png`, so `./img/arch.png` in an
-//! ADR works as `../img/arch.png` from `adr/<id>/index.html` (see [`crate::markdown`]).
+//! ADR works as `../img/arch.png` from `adr/<id>/index.html` (see [`crate::markdown`]); the same
+//! holds one level deeper for a package, `adr/<package>/img/…` and `adr/<package>/<id>/`.
 //!
 //! Every page carries the sidebar timeline (ADRs by month, newest first), rendered at build time,
 //! so the site works without JavaScript. Every link is relative, so the site works from `file://`
@@ -32,7 +34,7 @@ use minijinja::value::{Serde, Value};
 use minijinja::{context, Environment};
 use serde::Serialize;
 
-use crate::adr::{Adr, Status};
+use crate::adr::{Adr, AdrKey, Status};
 use crate::config::is_hex_color;
 use crate::markdown::{self, RenderCtx};
 use crate::repo::Project;
@@ -91,11 +93,66 @@ pub fn group_by_month(adrs: &[Adr]) -> Vec<MonthGroup<'_>> {
     groups
 }
 
+/// The page of an ADR, relative to the site root: `adr/<id>/index.html` for a global ADR,
+/// `adr/<package>/<id>/index.html` for one of a package. Every link to an ADR page is made here.
+pub fn adr_url(key: &AdrKey) -> String {
+    format!("adr/{key}/index.html")
+}
+
+/// The link from the page of ADR `from` to the page of `to`: `../<id>/index.html` within a
+/// package (or among global ADRs), through the site root otherwise.
+fn adr_link(from: &AdrKey, to: &AdrKey) -> String {
+    if from.package == to.package {
+        format!("../{}/index.html", to.stem)
+    } else {
+        format!("{}{}", page_root(from), adr_url(to))
+    }
+}
+
+/// The way from an ADR page back to the site root: `../../` or, in a package, `../../../`.
+fn page_root(key: &AdrKey) -> String {
+    "../".repeat(adr_url(key).matches('/').count())
+}
+
+/// The key of an ADR as the templates see it (`package`, `id`), for the `adr_url` and `adr_key`
+/// filters.
+fn template_key(adr: &Value) -> Result<AdrKey, minijinja::Error> {
+    let field = |name: &str| -> Result<Option<String>, minijinja::Error> {
+        let value = adr.get_attr(name)?;
+        Ok(value.as_str().map(str::to_string))
+    };
+    let stem = field("id")?.ok_or_else(|| {
+        minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, "not an ADR")
+    })?;
+    Ok(AdrKey {
+        package: field("package")?,
+        stem,
+    })
+}
+
+/// `&`, `<`, `>`, `"` and `'` as HTML entities.
+fn escape_html(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// A link to another ADR, by title.
+/// Its `id` and `package` make the target's URL with the `adr_url` filter.
 #[derive(Debug, Serialize)]
 struct AdrLink<'a> {
-    id: &'a str,
-    /// The id when there is no such ADR.
+    id: String,
+    package: Option<String>,
+    /// As written in `supersedes` when there is no such ADR.
     title: &'a str,
     exists: bool,
 }
@@ -204,46 +261,49 @@ pub fn render<'a>(project: &'a Project, diagnostics: &[Diagnostic]) -> Result<Si
     })?;
     site.add("index.html", index);
 
-    let by_id: BTreeMap<&str, &Adr> = project.adrs.iter().map(|a| (a.id.as_str(), a)).collect();
-    let link = |id: &'a str| match by_id.get(id) {
-        Some(adr) => AdrLink {
-            id,
-            title: &adr.title,
-            exists: true,
-        },
-        None => AdrLink {
-            id,
-            title: id,
-            exists: false,
-        },
+    let by_key: BTreeMap<AdrKey, &Adr> = project.adrs.iter().map(|a| (a.key(), a)).collect();
+    let link = |key: AdrKey, written: &'a str| {
+        let adr = by_key.get(&key);
+        AdrLink {
+            title: adr.map_or(written, |a| a.title.as_str()),
+            exists: adr.is_some(),
+            id: key.stem,
+            package: key.package,
+        }
     };
     let template = env.get_template("adr.html")?;
     let mut any_mermaid = false;
     for adr in &project.adrs {
         let body = markdown::render(&adr.body, &ADR_PAGE);
         any_mermaid |= body.has_mermaid;
-        let supersedes: Vec<AdrLink> = adr.supersedes.iter().map(|id| link(id)).collect();
+        let key = adr.key();
+        let targets = adr.supersedes_keys(|k| by_key.contains_key(k));
+        let supersedes: Vec<AdrLink> = targets
+            .into_iter()
+            .zip(&adr.supersedes)
+            .map(|(target, written)| link(target, written))
+            .collect();
         let superseded_by: Vec<AdrLink> = project
             .superseded_by
-            .get(&adr.id)
+            .get(&key)
             .into_iter()
             .flatten()
-            .map(|id| link(id))
+            .map(|newer| link(newer.clone(), ""))
             .collect();
         let page = template
             .render(context! {
                 project_name => name,
-                root => Value::from_safe_string("../../".to_string()),
+                root => Value::from_safe_string(page_root(&key)),
                 adr => Serde(adr),
                 body_html => body.html,
                 has_mermaid => body.has_mermaid,
                 supersedes => Serde(&supersedes),
                 superseded_by => Serde(&superseded_by),
                 groups => groups.clone(),
-                active => &adr.id,
+                active => key.to_string(),
             })
-            .with_context(|| format!("cannot render ADR {}", adr.id))?;
-        site.add(Path::new("adr").join(&adr.id).join("index.html"), page);
+            .with_context(|| format!("cannot render ADR {key}"))?;
+        site.add(adr_url(&key), page);
     }
     if any_mermaid {
         site.add("assets/mermaid.min.js", MERMAID_JS);
@@ -256,6 +316,17 @@ fn environment() -> Result<Environment<'static>> {
     env.add_template("layout.html", LAYOUT)?;
     env.add_template("index.html", INDEX)?;
     env.add_template("adr.html", ADR)?;
+    // Escaped by hand: the auto-escaping would also turn the `/` into `&#x2f;`.
+    env.add_filter("adr_url", |adr: Value| {
+        template_key(&adr).map(|k| Value::from_safe_string(escape_html(&adr_url(&k))))
+    });
+    env.add_filter("adr_link", |to: Value, from: Value| {
+        let (to, from) = (template_key(&to)?, template_key(&from)?);
+        Ok::<_, minijinja::Error>(Value::from_safe_string(escape_html(&adr_link(&from, &to))))
+    });
+    env.add_filter("adr_key", |adr: Value| {
+        template_key(&adr).map(|k| Value::from_safe_string(escape_html(&k.to_string())))
+    });
     Ok(env)
 }
 
@@ -293,6 +364,33 @@ mod tests {
                 ("2025 December", vec!["c"]),
             ]
         );
+    }
+
+    #[test]
+    fn adr_urls_and_page_roots() {
+        let global = AdrKey::parse("20261201-use-postgres");
+        let package = AdrKey::parse("backend/20261201-use-postgres");
+        assert_eq!(adr_url(&global), "adr/20261201-use-postgres/index.html");
+        assert_eq!(
+            adr_url(&package),
+            "adr/backend/20261201-use-postgres/index.html"
+        );
+        assert_eq!(page_root(&global), "../../");
+        assert_eq!(page_root(&package), "../../../");
+        let other = AdrKey::parse("frontend/20261202-x");
+        assert_eq!(
+            adr_link(&package, &other),
+            "../../../adr/frontend/20261202-x/index.html"
+        );
+        assert_eq!(
+            adr_link(&other, &global),
+            "../../../adr/20261201-use-postgres/index.html"
+        );
+        assert_eq!(
+            adr_link(&global, &package),
+            "../../adr/backend/20261201-use-postgres/index.html"
+        );
+        assert_eq!(adr_link(&global, &AdrKey::parse("y")), "../y/index.html");
     }
 
     #[test]

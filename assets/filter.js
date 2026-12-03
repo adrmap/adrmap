@@ -1,9 +1,10 @@
 // adrmap metadata filters: pure functions, no DOM. The site loads this file as a plain <script>
 // (window.ADRMAP_FILTER), node --test loads it as a CommonJS module.
 //
-// A filter is { status: [], tag: [], decider: [], from: "", to: "" }. Values of one kind are
-// alternatives (OR), kinds combine with AND; `from` and `to` are ISO dates and both are inclusive.
-// In the URL it is the query string: ?status=accepted&status=proposed&tag=db&from=2026-11-01
+// A filter is { package: [], status: [], tag: [], decider: [], from: "", to: "" }. Values of one
+// kind are alternatives (OR), kinds combine with AND; `from` and `to` are ISO dates and both are
+// inclusive. In the URL it is the query string: ?status=accepted&status=proposed&tag=db&from=2026-11-01
+// `package` is the package of a monorepo (global ADRs have none, so they never match it).
 (function (root, factory) {
   var api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -13,6 +14,7 @@
 
   // The list filters: the query parameter and the field of an index entry it matches.
   var LISTS = [
+    { key: "package", field: "package" },
     { key: "status", field: "status" },
     { key: "tag", field: "tags" },
     { key: "decider", field: "deciders" },
@@ -22,7 +24,7 @@
   var STATUSES = ["draft", "proposed", "accepted", "rejected", "deprecated", "superseded"];
 
   function emptyFilters() {
-    return { status: [], tag: [], decider: [], from: "", to: "" };
+    return { package: [], status: [], tag: [], decider: [], from: "", to: "" };
   }
 
   function isEmpty(filters) {

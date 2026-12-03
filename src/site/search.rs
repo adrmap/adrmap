@@ -11,15 +11,17 @@ use serde_json::{json, Value};
 
 use crate::adr::Adr;
 
-/// The search index: `{"adrs": [{id, title, status, date, tags, deciders, text}, ...], "facets": ...}`,
-/// `adrs` in the order of `adrs`. `text` is the body as plain text, without Markdown. `facets` are
+/// The search index: `{"adrs": [{id, package, title, status, date, tags, deciders, text}, ...],
+/// "facets": ...}`, `adrs` in the order of `adrs`. `id` is the key of the ADR (`backend/<id>` in
+/// a package, see [`crate::adr::AdrKey`]), `package` is `null` for a global ADR. `text` is the body as plain text, without Markdown. `facets` are
 /// the values the filters offer, see [`facets`].
 pub fn build_index(adrs: &[Adr]) -> Value {
     let entries: Vec<Value> = adrs
         .iter()
         .map(|adr| {
             json!({
-                "id": adr.id,
+                "id": adr.key().to_string(),
+                "package": adr.package,
                 "title": adr.title,
                 "status": adr.status,
                 "date": adr.date,
@@ -32,19 +34,23 @@ pub fn build_index(adrs: &[Adr]) -> Value {
     json!({ "adrs": entries, "facets": facets(adrs) })
 }
 
-/// The number of ADRs per status, tag and decider:
-/// `{"status": {"accepted": 2}, "tags": {"db": 3}, "deciders": {"Alice": 1}}`, keys sorted.
-/// An ADR listing a tag twice counts once.
+/// The number of ADRs per status, tag, decider and package: `{"status": {"accepted": 2},
+/// "tags": {"db": 3}, "deciders": {"Alice": 1}, "package": {"backend": 2}}`, keys sorted.
+/// An ADR listing a tag twice counts once; global ADRs count in no package.
 pub fn facets(adrs: &[Adr]) -> Value {
+    let mut package: BTreeMap<&str, usize> = BTreeMap::new();
     let mut status: BTreeMap<&str, usize> = BTreeMap::new();
     let mut tags: BTreeMap<&str, usize> = BTreeMap::new();
     let mut deciders: BTreeMap<&str, usize> = BTreeMap::new();
     for adr in adrs {
         *status.entry(adr.status.as_str()).or_default() += 1;
+        if let Some(name) = adr.package.as_deref() {
+            *package.entry(name).or_default() += 1;
+        }
         count_distinct(&mut tags, &adr.tags);
         count_distinct(&mut deciders, &adr.deciders);
     }
-    json!({ "status": status, "tags": tags, "deciders": deciders })
+    json!({ "status": status, "tags": tags, "deciders": deciders, "package": package })
 }
 
 fn count_distinct<'a>(counts: &mut BTreeMap<&'a str, usize>, values: &'a [String]) {
@@ -122,6 +128,7 @@ mod tests {
                 "status": {"accepted": 2, "proposed": 1},
                 "tags": {"db": 2, "infra": 1},
                 "deciders": {"Alice": 1, "Bob": 2},
+                "package": {},
             })
         );
         assert_eq!(build_index(&adrs)["facets"], facets(&adrs));
@@ -131,7 +138,7 @@ mod tests {
     fn facets_of_no_adrs_are_empty() {
         assert_eq!(
             facets(&[]),
-            json!({"status": {}, "tags": {}, "deciders": {}})
+            json!({"status": {}, "tags": {}, "deciders": {}, "package": {}})
         );
     }
 
@@ -163,6 +170,7 @@ mod tests {
             entries[0],
             json!({
                 "id": "a",
+                "package": null,
                 "title": "Title of a",
                 "status": "accepted",
                 "date": "2026-12-01",
@@ -173,6 +181,36 @@ mod tests {
         );
         assert_eq!(entries[1]["id"], "b");
         assert_eq!(entries[1]["text"], "");
+    }
+
+    #[test]
+    fn packages_in_the_index_and_facets() {
+        let mut a = adr("20261201-use-postgres", "");
+        a.package = Some("backend".into());
+        let mut b = adr("20261201-use-postgres", "");
+        b.package = Some("frontend".into());
+        let c = adr("20261101-global", "");
+        let index = build_index(&[a, b, c]);
+        let ids: Vec<&str> = index["adrs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "backend/20261201-use-postgres",
+                "frontend/20261201-use-postgres",
+                "20261101-global"
+            ]
+        );
+        assert_eq!(index["adrs"][0]["package"], "backend");
+        assert_eq!(index["adrs"][2]["package"], Value::Null);
+        assert_eq!(
+            index["facets"]["package"],
+            json!({"backend": 1, "frontend": 1})
+        );
     }
 
     #[test]

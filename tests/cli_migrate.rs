@@ -96,7 +96,7 @@ fn dry_run_writes_nothing_and_reports_every_file() {
         .stdout(predicate::str::contains("docs/adr/index.md: ignored"))
         .stdout(predicate::str::contains("adrmap.toml to be created:"))
         .stdout(predicate::str::contains(
-            "dirs = [\"docs/adr\", \"packages/backend/adr\"]",
+            "dirs = [\"docs/adr\"]\n  \n  [[adr.packages]]\n  name = \"backend\"\n  dir = \"packages/backend/adr\"\n",
         ))
         .stdout(predicate::str::contains(
             "Summary: 5 migrated, 0 skipped, 1 with warnings, 2 ignored",
@@ -176,8 +176,11 @@ fn migrate_converts_the_sample_and_it_builds() {
     );
     let config = read(dir, "adrmap.toml");
     assert!(config.contains("name = \"Acme Platform\""), "{config}");
+    // The log4brains package names carry over: its ADRs are the ADRs of package `backend`.
     assert!(
-        config.contains("dirs = [\"docs/adr\", \"packages/backend/adr\"]"),
+        config.contains(
+            "dirs = [\"docs/adr\"]\n\n[[adr.packages]]\nname = \"backend\"\ndir = \"packages/backend/adr\"\n"
+        ),
         "{config}"
     );
 
@@ -189,6 +192,14 @@ fn migrate_converts_the_sample_and_it_builds() {
     assert!(
         page.contains("Superseded by <a href=\"../20200105-publish-the-adrs-as-a-static-website/index.html\">"),
         "{page}"
+    );
+    let backend = read(
+        dir,
+        ".adrmap/out/adr/backend/20200201-expose-a-rest-api/index.html",
+    );
+    assert!(
+        backend.contains("<span class=\"package\">backend</span>"),
+        "{backend}"
     );
 }
 

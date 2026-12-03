@@ -14,7 +14,7 @@ use crate::commands::supersede::mark_superseded;
 use crate::config::{Config, CONFIG_FILE};
 use crate::editor::open_in_editor;
 use crate::prompt::{self, NewInput};
-use crate::repo::Project;
+use crate::repo::{adr_dirs, package_names, same_file, Project};
 use crate::slug::slugify;
 use crate::templates;
 
@@ -34,9 +34,12 @@ pub struct NewArgs {
     /// Date of the decision (YYYY-MM-DD) [default: today]
     #[arg(long, value_name = "YYYY-MM-DD")]
     pub date: Option<NaiveDate>,
-    /// ADR directory [default: the first of adr.dirs in adrmap.toml]
-    #[arg(long, value_name = "DIR")]
+    /// ADR directory [default: the first of adr.dirs in adrmap.toml, or docs/adr]
+    #[arg(long, value_name = "DIR", conflicts_with = "package")]
     pub dir: Option<PathBuf>,
+    /// The package of a monorepo to write the ADR into, e.g. backend
+    #[arg(long, value_name = "NAME")]
+    pub package: Option<String>,
     /// madr | nygard | path of a template file [default: adr.template in adrmap.toml, madr]
     #[arg(long, value_name = "NAME|PATH")]
     pub template: Option<String>,
@@ -79,6 +82,7 @@ pub fn run(root: &Path, args: NewArgs) -> Result<()> {
         input,
         args.date,
         args.dir,
+        args.package.as_deref(),
         args.template.as_deref(),
         &args.supersedes,
     )?;
@@ -97,6 +101,7 @@ fn create(
     input: NewInput,
     date: Option<NaiveDate>,
     dir: Option<PathBuf>,
+    package: Option<&str>,
     template: Option<&str>,
     supersedes: &[String],
 ) -> Result<(PathBuf, String)> {
@@ -111,13 +116,7 @@ fn create(
     } else {
         Config::load(root)?
     };
-    let dir = match dir {
-        Some(dir) => dir,
-        None => match config.adr.dirs.first() {
-            Some(dir) => PathBuf::from(dir),
-            None => bail!("adr.dirs in adrmap.toml is empty, add a directory or use --dir"),
-        },
-    };
+    let (dir, package) = target_dir(root, &config, dir, package)?;
     let template = templates::resolve(root, templates::chosen(template, &config))?;
     let date = date.unwrap_or_else(|| Local::now().date_naive());
     // Resolved before anything is written, so a bad reference creates no file.
@@ -143,13 +142,17 @@ fn create(
     let base = format!("{}-{slug}", date.format("%Y%m%d"));
     let mut adr = Adr {
         id: base.clone(),
+        package: package.clone(),
         path: abs_dir.join(format!("{base}.md")),
         title: title.to_string(),
         status: input.status,
         date,
         tags: input.tags,
         deciders: input.deciders,
-        supersedes: superseded.iter().map(|a| a.id.clone()).collect(),
+        supersedes: superseded
+            .iter()
+            .map(|a| a.key().reference_from(package.as_deref()))
+            .collect(),
         body: String::new(),
     };
     adr.body = templates::render_body(root, &template, &adr)?;
@@ -171,7 +174,7 @@ fn create(
                     mark_superseded(old)?;
                 }
                 // `/` on every OS, like `init`: the same output for scripts everywhere.
-                let dir = dir.to_string_lossy();
+                let dir = crate::validate::display_path(&dir);
                 let shown = format!("{}/{id}.md", dir.trim_end_matches(['/', '\\']));
                 return Ok((path, shown));
             }
@@ -182,6 +185,53 @@ fn create(
         }
     }
     unreachable!()
+}
+
+/// The directory to write the new ADR into, and its package: `--dir`, the directory of
+/// `--package`, or else the first global ADR directory (`docs/adr` when there is none yet).
+fn target_dir(
+    root: &Path,
+    config: &Config,
+    dir: Option<PathBuf>,
+    package: Option<&str>,
+) -> Result<(PathBuf, Option<String>)> {
+    let dirs = if root.join(CONFIG_FILE).exists() {
+        adr_dirs(root, config)?
+    } else {
+        Vec::new()
+    };
+    let names = package_names(&dirs).join(", ");
+    if let Some(dir) = dir {
+        // The package of that directory, if it is one: for the `supersedes` references.
+        let package = dirs
+            .iter()
+            .find(|d| same_file(&root.join(&d.path), &root.join(&dir)))
+            .and_then(|d| d.package.clone());
+        return Ok((dir, package));
+    }
+    if let Some(name) = package.map(str::trim) {
+        return match dirs.iter().find(|d| d.package.as_deref() == Some(name)) {
+            Some(d) => Ok((d.path.clone(), d.package.clone())),
+            None if names.is_empty() => {
+                bail!("unknown package `{name}`: this project has no packages")
+            }
+            None => bail!("unknown package `{name}`, packages: {names}"),
+        };
+    }
+    if let Some(global) = dirs.iter().find(|d| d.package.is_none()) {
+        return Ok((global.path.clone(), None));
+    }
+    if !names.is_empty() {
+        bail!(
+            "there is no global ADR directory: choose a package with --package ({names}), \
+             or use --dir"
+        );
+    }
+    if config.adr.dirs.is_some() {
+        bail!("adr.dirs in adrmap.toml is empty, add a directory or use --dir");
+    }
+    // Nothing discovered yet: the first ADR of the repository.
+    Ok((PathBuf::from("docs/adr"), None))
 }
 
 /// Trims the values of a comma-separated list and drops the empty ones.

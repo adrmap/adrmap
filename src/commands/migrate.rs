@@ -26,7 +26,7 @@ pub fn run(root: &Path, dry_run: bool, force: bool) -> Result<()> {
         for path in markdown_files(&root.join(dir))? {
             let src = std::fs::read_to_string(&path)
                 .with_context(|| format!("cannot read {}", path.display()))?;
-            files.push((path, src));
+            files.push((path, src, l4b.package_of(dir)));
         }
     }
     let plan = plan(&l4b, files);

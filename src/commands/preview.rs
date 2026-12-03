@@ -41,11 +41,9 @@ pub fn run(root: &Path, port: u16, open: bool) -> Result<()> {
     let project = &loaded.project;
     // Canonical, like the paths in the file events, so they can be compared.
     let watched_dirs: Vec<PathBuf> = project
-        .config
-        .adr
         .dirs
         .iter()
-        .map(|d| canonical(&root.join(d)))
+        .map(|d| canonical(&root.join(&d.path)))
         .collect();
     let state = AppState {
         site: Arc::new(RwLock::new(site::render(project, &loaded.diagnostics)?)),

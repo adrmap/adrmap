@@ -68,8 +68,12 @@ impl FromStr for Status {
 /// One Architecture Decision Record.
 #[derive(Debug, Clone, Serialize)]
 pub struct Adr {
-    /// The file name without extension, e.g. `20261201-use-postgres`.
+    /// The file name without extension, e.g. `20261201-use-postgres`. Unique within a package;
+    /// [`Adr::key`] is unique in the project.
     pub id: String,
+    /// The package of a monorepo the ADR belongs to (`packages/backend/docs/adr` → `backend`);
+    /// `None` for a global ADR. Set when the project is loaded, not by [`Adr::parse`].
+    pub package: Option<String>,
     #[serde(skip)]
     pub path: PathBuf,
     pub title: String,
@@ -82,10 +86,91 @@ pub struct Adr {
     pub body: String,
 }
 
+/// What identifies an ADR in a project: its package (`None`: global) and its file stem. Shown as
+/// `package/stem`, or just `stem` for a global ADR, the form `supersedes` and the CLI accept.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct AdrKey {
+    pub package: Option<String>,
+    pub stem: String,
+}
+
+impl AdrKey {
+    /// `backend/20261101-use-mysql` → package `backend`; `20261101-use-mysql` → no package.
+    pub fn parse(reference: &str) -> AdrKey {
+        match reference.split_once('/') {
+            Some((package, stem)) => AdrKey {
+                package: Some(package.to_string()),
+                stem: stem.to_string(),
+            },
+            None => AdrKey {
+                package: None,
+                stem: reference.to_string(),
+            },
+        }
+    }
+
+    /// The ADR a `supersedes` entry of an ADR in package `from` means. `package/stem` is explicit;
+    /// a plain `stem` is the ADR of the same package when there is one, otherwise the global one.
+    pub fn resolve_from(
+        from: Option<&str>,
+        reference: &str,
+        exists: impl Fn(&AdrKey) -> bool,
+    ) -> AdrKey {
+        let key = AdrKey::parse(reference.trim());
+        if key.package.is_some() {
+            return key;
+        }
+        let local = AdrKey {
+            package: from.map(str::to_string),
+            stem: key.stem.clone(),
+        };
+        if from.is_some() && exists(&local) {
+            local
+        } else {
+            key
+        }
+    }
+
+    /// How an ADR in package `from` refers to this one in `supersedes`: the plain stem within the
+    /// same package and for a global ADR, `package/stem` across packages.
+    pub fn reference_from(&self, from: Option<&str>) -> String {
+        match &self.package {
+            Some(package) if from != Some(package.as_str()) => self.to_string(),
+            _ => self.stem.clone(),
+        }
+    }
+}
+
+impl fmt::Display for AdrKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.package {
+            Some(package) => write!(f, "{package}/{}", self.stem),
+            None => f.write_str(&self.stem),
+        }
+    }
+}
+
 /// The YAML keys whose value is a list of strings.
 const LIST_FIELDS: [&str; 3] = ["tags", "deciders", "supersedes"];
 
 impl Adr {
+    /// The key of the ADR in the project: package and id.
+    pub fn key(&self) -> AdrKey {
+        AdrKey {
+            package: self.package.clone(),
+            stem: self.id.clone(),
+        }
+    }
+
+    /// The ADRs of `supersedes`, resolved from this ADR's package (see [`AdrKey::resolve_from`]);
+    /// `exists` tells which ADRs there are.
+    pub fn supersedes_keys(&self, exists: impl Fn(&AdrKey) -> bool) -> Vec<AdrKey> {
+        self.supersedes
+            .iter()
+            .map(|s| AdrKey::resolve_from(self.package.as_deref(), s, &exists))
+            .collect()
+    }
+
     /// Parses the content of an ADR file. `path` gives the ADR its id (the file
     /// stem). On failure returns every problem found in the file, not just the first.
     pub fn parse(path: &Path, src: &str) -> Result<Adr, Vec<Diagnostic>> {
@@ -180,6 +265,7 @@ impl Adr {
         }
         Ok(Adr {
             id: id.to_string(),
+            package: None,
             path: path.to_path_buf(),
             title,
             status,
@@ -448,6 +534,46 @@ mod tests {
     }
 
     #[test]
+    fn adr_key_parse_and_display() {
+        let key = AdrKey::parse("backend/20261101-use-mysql");
+        assert_eq!(key.package.as_deref(), Some("backend"));
+        assert_eq!(key.stem, "20261101-use-mysql");
+        assert_eq!(key.to_string(), "backend/20261101-use-mysql");
+        let global = AdrKey::parse("20261101-use-mysql");
+        assert_eq!(global.package, None);
+        assert_eq!(global.to_string(), "20261101-use-mysql");
+    }
+
+    #[test]
+    fn adr_key_resolve_from_and_reference_from() {
+        let known = [
+            AdrKey::parse("backend/a"),
+            AdrKey::parse("a"),
+            AdrKey::parse("b"),
+        ];
+        let exists = |k: &AdrKey| known.contains(k);
+        // A plain stem means the same package first, then the global ADR.
+        assert_eq!(
+            AdrKey::resolve_from(Some("backend"), "a", exists).to_string(),
+            "backend/a"
+        );
+        assert_eq!(
+            AdrKey::resolve_from(Some("backend"), "b", exists).to_string(),
+            "b"
+        );
+        assert_eq!(AdrKey::resolve_from(None, "a", exists).to_string(), "a");
+        assert_eq!(
+            AdrKey::resolve_from(Some("frontend"), "backend/a", exists).to_string(),
+            "backend/a"
+        );
+        let backend_a = AdrKey::parse("backend/a");
+        assert_eq!(backend_a.reference_from(Some("backend")), "a");
+        assert_eq!(backend_a.reference_from(Some("frontend")), "backend/a");
+        assert_eq!(backend_a.reference_from(None), "backend/a");
+        assert_eq!(AdrKey::parse("b").reference_from(Some("frontend")), "b");
+    }
+
+    #[test]
     fn status_from_str() {
         for status in Status::ALL {
             assert_eq!(status.as_str().parse::<Status>().unwrap(), status);
@@ -462,6 +588,7 @@ mod tests {
     fn sample(title: &str, tags: &[&str]) -> Adr {
         Adr {
             id: "20261201-use-postgres".to_string(),
+            package: None,
             path: PathBuf::from("docs/adr/20261201-use-postgres.md"),
             title: title.to_string(),
             status: Status::Proposed,
