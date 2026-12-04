@@ -1,6 +1,47 @@
 # Contributing
 
-See the [README](README.md#development) for building and testing.
+## Development
+
+```sh
+cargo test                                   # unit and integration tests
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+node --test tests/js/*.test.js               # the site's filter functions (assets/filter.js)
+```
+
+The HTML templates live in `templates/`, the stylesheet, the site script (`app.js`), the preview reload script and the vendored search engine (`assets/vendor/`) in `assets/`; all are compiled into the binary.
+`assets/vendor/mermaid.min.js` is Mermaid, copied unmodified from the npm package (version and
+checksum in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)); to update it, replace the file with
+`dist/mermaid.min.js` of the new release and update that entry.
+Releasing is described [below](#release).
+
+## Dependencies & security
+
+Dependabot opens weekly pull requests for Cargo dependencies (minor and patch updates grouped in
+one PR, majors separately) and for GitHub Actions. CI runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
+against `deny.toml`: RustSec advisories (vulnerable, unmaintained or yanked crates), allowed licences
+and crates.io as the only source. Run it locally before adding or updating a dependency:
+
+```sh
+cargo install cargo-deny --locked
+cargo deny check
+```
+
+## Demo site and screenshots
+
+`.github/workflows/pages.yml` deploys the demo project (`demo/`) to GitHub Pages on every push to
+`main` that touches the code, the assets, the templates or the demo: the `default` style at
+<https://adrmap.github.io/adrmap/>, the others under `themes/<style>/`, and a list of all of them at
+<https://adrmap.github.io/adrmap/themes/>. It needs *Settings → Pages → Source* set to
+**GitHub Actions**. Build the same site locally with:
+
+```sh
+cargo build --release
+scripts/build-demo-site.sh target/release/adrmap /tmp/adrmap-demo
+```
+
+The screenshots in [docs/themes](docs/themes/README.md) are made from the same demo with
+`python3 scripts/theme-screenshots.py` (see the script for its requirements).
 
 ## CI gates
 
@@ -10,7 +51,7 @@ Besides fmt, clippy and the tests, CI fails when
   larger than **20 MB**, or
 - `adrmap build` of a generated 100-ADR project takes longer than **1 s** (`tests/perf.rs`).
 
-Both come from the PRD's success criteria; the job summary shows the measured values. Run the speed
+Both come from the project's success criteria; the job summary shows the measured values. Run the speed
 gate locally with:
 
 ```sh

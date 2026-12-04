@@ -2,7 +2,7 @@
 """Screenshots of every `[theme] style` of the site, from the demo project (demo/).
 
 For each style, copies demo/ to a temporary directory with that style in its adrmap.toml, runs
-`adrmap preview` on it and writes five PNGs to docs/themes/<style>/ (the gallery of the README).
+`adrmap preview` on it and writes five PNGs to docs/themes/<style>/ (the gallery of the README and docs/website.md).
 
     cargo build --release
     pip install playwright && python -m playwright install chromium

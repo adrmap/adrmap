@@ -19,7 +19,7 @@ adrmap build               # 4. build the site; it must succeed
 
 Fix the files listed under **Fix by hand** in the report (see below), then commit. Once you are
 happy, delete `.log4brains.yml.bak` and remove `log4brains` from your `devDependencies`
-(`npm i -D adrmap` takes its place, see the README).
+(`npm i -D adrmap` takes its place, see [Installation](installation.md)).
 
 ## What it converts
 
@@ -32,7 +32,7 @@ happy, delete `.log4brains.yml.bak` and remove `log4brains` from your `devDepend
 | `project.packages[]`             | `[[adr.packages]]`: `name`, and `adrFolder` as `dir` |
 
 The ADRs of a package become ADRs of that package on the site (`adr/<package>/<id>/`, see
-[Monorepos](../README.md#monorepos)). A package without a `name` becomes a further entry of
+[Monorepos](monorepo.md)). A package without a `name` becomes a further entry of
 `[adr] dirs`. `tz` and the other package fields (`path`) are not used. The old file is renamed to `.log4brains.yml.bak`,
 not deleted.
 
@@ -89,7 +89,7 @@ Summary: 4 migrated, 2 skipped, 1 with warnings, 2 ignored
 - it has no `# Title` heading at the top,
 - it already has a YAML frontmatter.
 
-Convert these by hand: add a frontmatter (see [ADR format](../README.md#adr-format)) and remove the
+Convert these by hand: add a frontmatter (see [ADR format](adr-format.md)) and remove the
 title and the metadata list from the body. `adrmap build` reports every file it still cannot read.
 
 ## Running it again
