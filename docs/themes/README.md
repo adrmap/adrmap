@@ -1,6 +1,6 @@
 # Site themes
 
-Screenshots of every `[theme] style` (see [Themes](../../README.md#themes)), made from the demo
+Screenshots of every `[theme] style` (see [Themes](../website.md#themes); live: [adrmap.github.io/adrmap/themes/](https://adrmap.github.io/adrmap/themes/)), made from the demo
 project in [`demo/`](../../demo) with `python3 scripts/theme-screenshots.py`:
 
 1. home page, 1440×900, light
