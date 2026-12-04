@@ -29,6 +29,10 @@ cargo deny check
 
 ## Demo site and screenshots
 
+The demo project (`demo/`) is the decision log of Quaybridge, a fictional payments company: global
+ADRs in `demo/docs/adr` and three packages under `demo/packages/*/docs/adr`, found by discovery
+([monorepo](docs/monorepo.md)). Keep it realistic and keep `adrmap build` free of warnings on it.
+
 `.github/workflows/pages.yml` deploys the demo project (`demo/`) to GitHub Pages on every push to
 `main` that touches the code, the assets, the templates or the demo: the `default` style at
 <https://adrmap.github.io/adrmap/>, the others under `themes/<style>/`, and a list of all of them at

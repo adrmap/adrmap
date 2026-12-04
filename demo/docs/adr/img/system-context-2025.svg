@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Quaybridge system context at launch (2025)</title>
+  <desc id="d">Buyers pay on a marketplace, the marketplace calls the Quaybridge API. The Quaybridge core, a modular monolith on PostgreSQL, talks to the card vault, which forwards to the acquirer, and to the SEPA bank for payouts.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="880" height="440" rx="12" fill="#ffffff"/>
+  <text x="24" y="34" font-size="17" font-weight="600" fill="#0f172a">System context, September 2025</text>
+  <text x="24" y="54" font-size="12" fill="#64748b">External parties in grey, Quaybridge in teal</text>
+
+  <!-- People and merchants -->
+  <rect x="24" y="96" width="160" height="70" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="104" y="126" font-size="14" font-weight="600" text-anchor="middle" fill="#0f172a">Buyer</text>
+  <text x="104" y="146" font-size="11" text-anchor="middle" fill="#475569">pays in the browser</text>
+
+  <rect x="24" y="270" width="160" height="70" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="104" y="300" font-size="14" font-weight="600" text-anchor="middle" fill="#0f172a">Marketplace</text>
+  <text x="104" y="320" font-size="11" text-anchor="middle" fill="#475569">merchant backend + sellers</text>
+
+  <!-- Quaybridge core -->
+  <rect x="280" y="80" width="300" height="300" rx="12" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+  <text x="430" y="108" font-size="15" font-weight="600" text-anchor="middle" fill="#0f766e">quaybridge-core</text>
+  <text x="430" y="126" font-size="11" text-anchor="middle" fill="#115e59">one Rust binary, modular monolith</text>
+  <g font-size="12" text-anchor="middle" fill="#0f172a">
+    <rect x="300" y="142" width="120" height="40" rx="6" fill="#ffffff" stroke="#14b8a6"/><text x="360" y="167">api</text>
+    <rect x="440" y="142" width="120" height="40" rx="6" fill="#ffffff" stroke="#14b8a6"/><text x="500" y="167">merchants</text>
+    <rect x="300" y="196" width="120" height="40" rx="6" fill="#ffffff" stroke="#14b8a6"/><text x="360" y="221">payments</text>
+    <rect x="440" y="196" width="120" height="40" rx="6" fill="#ffffff" stroke="#14b8a6"/><text x="500" y="221">payouts</text>
+    <rect x="370" y="250" width="120" height="40" rx="6" fill="#ffffff" stroke="#14b8a6"/><text x="430" y="275">ledger</text>
+  </g>
+  <path d="M430 300v22" stroke="#0f766e" stroke-width="1.5" marker-end="url(#a)"/>
+  <ellipse cx="430" cy="334" rx="70" ry="10" fill="#ccfbf1" stroke="#0f766e"/>
+  <path d="M360 334v22a70 10 0 0 0 140 0v-22" fill="#ccfbf1" stroke="#0f766e"/>
+  <text x="430" y="374" font-size="12" text-anchor="middle" fill="#0f172a">PostgreSQL 16</text>
+
+  <!-- Externals on the right -->
+  <rect x="680" y="80" width="176" height="70" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="768" y="110" font-size="14" font-weight="600" text-anchor="middle" fill="#0f172a">Card vault</text>
+  <text x="768" y="130" font-size="11" text-anchor="middle" fill="#475569">hosted fields + proxy</text>
+
+  <rect x="680" y="190" width="176" height="70" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="768" y="220" font-size="14" font-weight="600" text-anchor="middle" fill="#0f172a">Acquirer</text>
+  <text x="768" y="240" font-size="11" text-anchor="middle" fill="#475569">authorise, capture, settle</text>
+
+  <rect x="680" y="300" width="176" height="70" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="768" y="330" font-size="14" font-weight="600" text-anchor="middle" fill="#0f172a">SEPA bank</text>
+  <text x="768" y="350" font-size="11" text-anchor="middle" fill="#475569">safeguarding, payouts</text>
+
+  <!-- Arrows -->
+  <g stroke="#475569" stroke-width="1.5" fill="none" marker-end="url(#a)">
+    <path d="M104 166v98"/>
+    <path d="M184 112H232V70H740V76"/>
+    <path d="M184 305h92"/>
+    <path d="M580 162C628 162 636 132 676 132"/>
+    <path d="M768 150v36"/>
+    <path d="M680 236H584"/>
+    <path d="M580 335h96"/>
+  </g>
+  <g font-size="11" fill="#475569">
+    <text x="112" y="222">checks out</text>
+    <text x="300" y="64">card data, straight to the vault</text>
+    <text x="196" y="296">REST API</text>
+    <text x="596" y="152">token</text>
+    <text x="776" y="174">PAN</text>
+    <text x="592" y="228">settlement files</text>
+    <text x="592" y="327">SEPA transfers</text>
+  </g>
+</svg>

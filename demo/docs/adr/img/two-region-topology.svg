@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 460" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Active-passive across two regions</title>
+  <desc id="d">A global load balancer sends all traffic to Frankfurt. Amsterdam runs a warm standby at 30 percent capacity. PostgreSQL replicates asynchronously from Frankfurt to Amsterdam, and MirrorMaker 2 mirrors Kafka topics and consumer offsets.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="880" height="460" rx="12" fill="#ffffff"/>
+  <text x="24" y="34" font-size="17" font-weight="600" fill="#0f172a">Regional topology from July 2026</text>
+  <text x="24" y="54" font-size="12" fill="#64748b">RPO ≤ 1 min (measured lag 150–400 ms) · RTO ≤ 30 min (first drill: 23 min)</text>
+
+  <!-- Load balancer -->
+  <rect x="330" y="76" width="220" height="48" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="440" y="98" font-size="13" font-weight="600" text-anchor="middle" fill="#0f172a">Global load balancer</text>
+  <text x="440" y="115" font-size="11" text-anchor="middle" fill="#475569">weights 100 / 0, changed on failover</text>
+
+  <!-- Frankfurt -->
+  <rect x="24" y="160" width="390" height="276" rx="12" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+  <text x="44" y="186" font-size="15" font-weight="600" fill="#0f766e">Frankfurt · active</text>
+  <text x="394" y="186" font-size="11" text-anchor="end" fill="#115e59">3 availability zones</text>
+  <g font-size="12" fill="#0f172a">
+    <rect x="44" y="204" width="350" height="54" rx="6" fill="#ffffff" stroke="#14b8a6"/>
+    <text x="60" y="226" font-weight="600">Services at 100 %</text>
+    <text x="60" y="244" font-size="11" fill="#475569">core (payments, payouts), ledger, webhooks, portal API</text>
+    <rect x="44" y="274" width="166" height="142" rx="6" fill="#ffffff" stroke="#14b8a6"/>
+    <text x="60" y="298" font-weight="600">Single writer</text>
+    <text x="60" y="318" font-size="11" fill="#475569">all writes happen here;</text>
+    <text x="60" y="334" font-size="11" fill="#475569">the ledger never has</text>
+    <text x="60" y="350" font-size="11" fill="#475569">two writers</text>
+    <rect x="228" y="274" width="166" height="64" rx="6" fill="#ffffff" stroke="#14b8a6"/>
+    <text x="244" y="298" font-weight="600">PostgreSQL</text>
+    <text x="244" y="318" font-size="11" fill="#475569">primaries + AZ standby</text>
+    <rect x="228" y="352" width="166" height="64" rx="6" fill="#ffffff" stroke="#14b8a6"/>
+    <text x="244" y="376" font-weight="600">Kafka</text>
+    <text x="244" y="396" font-size="11" fill="#475569">3 brokers + Debezium</text>
+  </g>
+
+  <!-- Amsterdam -->
+  <rect x="466" y="160" width="390" height="276" rx="12" fill="#f8fafc" stroke="#64748b" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="486" y="186" font-size="15" font-weight="600" fill="#334155">Amsterdam · warm standby</text>
+  <text x="836" y="186" font-size="11" text-anchor="end" fill="#475569">3 availability zones</text>
+  <g font-size="12" fill="#0f172a">
+    <rect x="486" y="204" width="350" height="54" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="502" y="226" font-weight="600">Services at 30 %, autoscale on failover</text>
+    <text x="502" y="244" font-size="11" fill="#475569">same images and pipeline; synthetic payment every minute</text>
+    <rect x="486" y="274" width="166" height="64" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="502" y="298" font-weight="600">PostgreSQL</text>
+    <text x="502" y="318" font-size="11" fill="#475569">cross-region replicas</text>
+    <rect x="486" y="352" width="166" height="64" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="502" y="376" font-weight="600">Kafka</text>
+    <text x="502" y="396" font-size="11" fill="#475569">mirrored topics + offsets</text>
+    <rect x="670" y="274" width="166" height="142" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="686" y="298" font-weight="600">Failover runbook</text>
+    <text x="686" y="318" font-size="11" fill="#475569">1. fence Frankfurt</text>
+    <text x="686" y="334" font-size="11" fill="#475569">2. promote replicas</text>
+    <text x="686" y="350" font-size="11" fill="#475569">3. start connectors</text>
+    <text x="686" y="366" font-size="11" fill="#475569">4. shift LB weights</text>
+    <text x="686" y="382" font-size="11" fill="#475569">5. reconcile window</text>
+  </g>
+
+  <!-- Arrows -->
+  <path d="M400 124L300 200" stroke="#475569" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+  <path d="M480 124L580 200" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4" fill="none" marker-end="url(#a)"/>
+  <g stroke="#0f766e" stroke-width="2" fill="none" marker-end="url(#a)">
+    <path d="M394 306H482"/>
+    <path d="M394 384H482"/>
+  </g>
+  <g font-size="11" fill="#475569">
+    <text x="316" y="146">100 %</text>
+    <text x="540" y="150">0 % until failover</text>
+  </g>
+  <g font-size="10" fill="#0f766e" text-anchor="middle">
+    <text x="440" y="298">async</text>
+    <text x="440" y="376">MM2</text>
+  </g>
+</svg>

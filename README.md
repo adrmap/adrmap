@@ -6,7 +6,9 @@ with a timeline, full-text search, filters, dark mode and five built-in themes. 
 binary written in Rust, with every web asset embedded, and an actively maintained alternative to
 [log4brains](https://github.com/thomvaill/log4brains).
 
-**Live demo:** <https://adrmap.github.io/adrmap/> (every theme: [themes/](https://adrmap.github.io/adrmap/themes/))
+**Live demo:** <https://adrmap.github.io/adrmap/> (every theme: [themes/](https://adrmap.github.io/adrmap/themes/)):
+the decision log of Quaybridge, a fictional payments company, 24 ADRs over 18 months in a monorepo
+([`demo/`](demo)).
 
 > **Status:** early development. `init`, `new`, `status`, `supersede`, `preview`, `build`,
 > `migrate`, validation and search work.

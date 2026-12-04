@@ -23,7 +23,8 @@ BIN = ROOT / "target" / "release" / "adrmap"
 DEMO = ROOT / "demo"
 OUT = ROOT / "docs" / "themes"
 STYLES = ["default", "docs", "timeline", "dashboard", "editorial"]
-ADR = "adr/20260924-split-payments-into-event-driven-services/"
+# A package ADR with a Mermaid sequence diagram near the top and Rust code below it.
+ADR = "adr/payments/20260420-orchestrate-payment-capture-with-a-saga/"
 DESKTOP = {"width": 1440, "height": 900}
 MOBILE = {"width": 390, "height": 844}
 
