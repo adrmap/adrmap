@@ -8,6 +8,7 @@
 | [`adrmap status`](#adrmap-status-and-adrmap-supersede) | set the status of an ADR |
 | [`adrmap supersede`](#adrmap-status-and-adrmap-supersede) | record that a newer ADR supersedes an older one |
 | [`adrmap preview`](#adrmap-preview) | serve the website locally, reloading on changes |
+| [`adrmap check`](#adrmap-check) | validate the ADRs and `adrmap.toml` without building |
 | [`adrmap build`](#adrmap-build) | render the static website |
 | [`adrmap migrate`](#adrmap-migrate) | convert a log4brains project in place |
 
@@ -111,6 +112,21 @@ their images and other attachments) and `adrmap.toml`. When you save a change, t
 within about a second. Invalid ADRs are left out of the site; their problems are printed to the
 terminal and shown in a warning banner on top of every page until you fix them. If `adrmap.toml`
 itself is broken, the error is printed and the last good version stays online. Stop it with Ctrl+C. The reload script is only added in preview, never by `build`.
+
+## adrmap check
+
+```sh
+adrmap check
+# Checked 12 ADRs: no problems
+```
+
+`check` runs the same [validation](ci-and-publishing.md#validation) as `build`, on the ADRs and on
+`adrmap.toml`, but renders and writes nothing. Problems go to stderr in the same lines, in the same
+order as with `build`; the summary goes to stdout (`Checked 12 ADRs from 3 locations: no problems`
+in a [monorepo](monorepo.md), `Checked 3 ADRs: 0 errors, 2 warnings` with warnings only).
+
+The exit code is **1** if there is any error and 0 otherwise, so warnings alone do not fail it.
+Use it in CI (see [In CI](ci-and-publishing.md#in-ci)) or before a commit.
 
 ## adrmap build
 
