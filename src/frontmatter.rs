@@ -70,6 +70,49 @@ pub fn add_supersedes(src: &str, id: &str) -> Result<String> {
     Ok(out)
 }
 
+/// The 1-based file line of the top-level `key:` of the frontmatter of `src`.
+pub fn key_line(src: &str, key: &str) -> Option<usize> {
+    let fm = Frontmatter::parse(src).ok()?;
+    fm.find(key).map(|i| i + 1)
+}
+
+/// The 1-based file line of each of the `count` items of the list `key`, in order: the
+/// `key:` line for every item of a one-line flow list (`[a, b]`), the `- item` lines of a
+/// block list. `None` when the lines cannot be told apart reliably (e.g. a flow list over
+/// several lines), so a caller never reports a wrong line.
+pub fn list_item_lines(src: &str, key: &str, count: usize) -> Option<Vec<usize>> {
+    let fm = Frontmatter::parse(src).ok()?;
+    let i = fm.find(key)?;
+    let (value, _) = split_comment(fm.value_of(i, key));
+    if value.starts_with('[') && value.ends_with(']') {
+        return Some(vec![i + 1; count]);
+    }
+    if !value.is_empty() {
+        return None;
+    }
+    let mut items = Vec::new();
+    let mut indent = None;
+    for (j, line) in fm.lines.iter().enumerate().take(fm.close).skip(i + 1) {
+        let text = line.trim_end_matches(['\r', '\n']);
+        let trimmed = text.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let this_indent = text.len() - trimmed.len();
+        let is_item = trimmed == "-" || trimmed.starts_with("- ");
+        match indent {
+            None if is_item => indent = Some(this_indent),
+            None => break,
+            // A continuation of a multi-line item.
+            Some(n) if this_indent > n => continue,
+            Some(n) if this_indent == n && is_item => {}
+            Some(_) => break,
+        }
+        items.push(j + 1);
+    }
+    (items.len() == count).then_some(items)
+}
+
 /// The lines of a file, with the index of the closing `---` of its frontmatter.
 struct Frontmatter<'a> {
     /// With their line endings; the first one may start with a BOM.
@@ -295,5 +338,44 @@ mod tests {
         assert_eq!(split_comment(" [\"a#b\"] # x"), ("[\"a#b\"]", " # x"));
         assert_eq!(split_comment(" a#b"), ("a#b", ""));
         assert_eq!(split_comment(""), ("", ""));
+    }
+
+    #[test]
+    fn key_line_skips_comments_and_blank_lines() {
+        let src = "---\n# a comment\n\ntitle: X\nstatus: foo\n---\nstatus: body\n";
+        assert_eq!(key_line(src, "title"), Some(4));
+        assert_eq!(key_line(src, "status"), Some(5));
+        assert_eq!(key_line(src, "date"), None);
+        assert_eq!(key_line("no frontmatter\n", "title"), None);
+    }
+
+    #[test]
+    fn key_line_with_crlf_and_bom() {
+        let src = "\u{feff}---\r\ntitle: X\r\nstatus: foo\r\n---\r\n";
+        assert_eq!(key_line(src, "status"), Some(3));
+    }
+
+    #[test]
+    fn list_item_lines_of_a_flow_list() {
+        let src = "---\ntitle: X\nsupersedes: [a, nincs] # old ones\n---\n";
+        assert_eq!(list_item_lines(src, "supersedes", 2), Some(vec![3, 3]));
+    }
+
+    #[test]
+    fn list_item_lines_of_a_block_list() {
+        let src = "---\ntitle: X\nsupersedes:\n  - a\n\n  # gone\n  - nincs\ntags: [x]\n---\n";
+        assert_eq!(list_item_lines(src, "supersedes", 2), Some(vec![4, 7]));
+        let src = "---\r\nsupersedes:\r\n- a\r\n- nincs\r\ndate: 2026-01-01\r\n---\r\n";
+        assert_eq!(list_item_lines(src, "supersedes", 2), Some(vec![3, 4]));
+    }
+
+    #[test]
+    fn list_item_lines_are_unknown_when_ambiguous() {
+        let multiline_flow = "---\nsupersedes: [a,\n  nincs]\n---\n";
+        assert_eq!(list_item_lines(multiline_flow, "supersedes", 2), None);
+        let count_mismatch = "---\nsupersedes:\n  - a\n---\n";
+        assert_eq!(list_item_lines(count_mismatch, "supersedes", 2), None);
+        let scalar = "---\nsupersedes: a\n---\n";
+        assert_eq!(list_item_lines(scalar, "supersedes", 1), None);
     }
 }

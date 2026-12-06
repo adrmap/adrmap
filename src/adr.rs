@@ -180,7 +180,7 @@ impl Adr {
         };
         let Some((yaml, body)) = split_frontmatter(src) else {
             return Err(error(
-                None,
+                Some(1),
                 "missing frontmatter (the file must start with a `---` line, and the frontmatter must end with another `---` line)".into(),
             ));
         };
@@ -196,40 +196,47 @@ impl Adr {
         };
 
         let mut errors = Vec::new();
-        let mut fail = |message: String| errors.push(Diagnostic::error(path, None, message));
+        // A field's error points at its `key:` line; a missing field at line 1 (the `---`).
+        let mut fail = |key: &str, message: String| {
+            let line = crate::frontmatter::key_line(src, key).unwrap_or(1);
+            errors.push(Diagnostic::error(path, Some(line), message))
+        };
         let field = |key: &str| fm.get(key).filter(|v| !v.is_null());
 
         let title = match field("title") {
             None => {
-                fail("missing required field `title`".into());
+                fail("title", "missing required field `title`".into());
                 None
             }
             Some(Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
             Some(_) => {
-                fail("`title` must be a non-empty string".into());
+                fail("title", "`title` must be a non-empty string".into());
                 None
             }
         };
         let status = match field("status") {
             None => {
-                fail("missing required field `status`".into());
+                fail("status", "missing required field `status`".into());
                 None
             }
             Some(value) => {
                 let status = value.as_str().and_then(|s| s.parse::<Status>().ok());
                 if status.is_none() {
-                    fail(format!(
-                        "unknown status {} (expected one of: {})",
-                        yaml_inline(value),
-                        Status::ALL.map(Status::as_str).join(", ")
-                    ));
+                    fail(
+                        "status",
+                        format!(
+                            "unknown status {} (expected one of: {})",
+                            yaml_inline(value),
+                            Status::ALL.map(Status::as_str).join(", ")
+                        ),
+                    );
                 }
                 status
             }
         };
         let date = match field("date") {
             None => {
-                fail("missing required field `date`".into());
+                fail("date", "missing required field `date`".into());
                 None
             }
             Some(value) => {
@@ -237,10 +244,10 @@ impl Adr {
                     .as_str()
                     .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
                 if date.is_none() {
-                    fail(format!(
-                        "invalid date {} (expected YYYY-MM-DD)",
-                        yaml_inline(value)
-                    ));
+                    fail(
+                        "date",
+                        format!("invalid date {} (expected YYYY-MM-DD)", yaml_inline(value)),
+                    );
                 }
                 date
             }
@@ -252,7 +259,7 @@ impl Adr {
                 .filter_map(|v| v.as_str().map(str::to_string))
                 .collect(),
             Some(_) => {
-                fail(format!("`{key}` must be a list of strings"));
+                fail(key, format!("`{key}` must be a list of strings"));
                 Vec::new()
             }
         });
@@ -447,7 +454,7 @@ mod tests {
     fn unknown_status_lists_the_allowed_ones() {
         assert_eq!(
             errors("---\ntitle: X\nstatus: foo\ndate: 2026-12-01\n---\n"),
-            ["docs/adr/20261201-use-postgres.md: unknown status \"foo\" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)"]
+            ["docs/adr/20261201-use-postgres.md:3: unknown status \"foo\" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)"]
         );
     }
 
@@ -456,7 +463,7 @@ mod tests {
         let errs = errors("# Use Postgres\n");
         assert_eq!(errs.len(), 1);
         assert!(
-            errs[0].starts_with("docs/adr/20261201-use-postgres.md: missing frontmatter"),
+            errs[0].starts_with("docs/adr/20261201-use-postgres.md:1: missing frontmatter"),
             "{errs:?}"
         );
     }
@@ -492,8 +499,8 @@ mod tests {
         assert_eq!(
             errors("---\nstatus: draft\n---\n"),
             [
-                "docs/adr/20261201-use-postgres.md: missing required field `title`",
-                "docs/adr/20261201-use-postgres.md: missing required field `date`",
+                "docs/adr/20261201-use-postgres.md:1: missing required field `title`",
+                "docs/adr/20261201-use-postgres.md:1: missing required field `date`",
             ]
         );
         assert_eq!(errors("---\n---\n").len(), 3);
@@ -503,7 +510,7 @@ mod tests {
     fn empty_title_is_an_error() {
         let errs = errors("---\ntitle: \" \"\nstatus: draft\ndate: 2026-12-01\n---\n");
         assert!(
-            errs[0].contains("`title` must be a non-empty string"),
+            errs[0].ends_with(":2: `title` must be a non-empty string"),
             "{errs:?}"
         );
     }
@@ -512,7 +519,7 @@ mod tests {
     fn invalid_date_is_an_error() {
         assert_eq!(
             errors("---\ntitle: X\nstatus: draft\ndate: 2026-13-01\n---\n"),
-            ["docs/adr/20261201-use-postgres.md: invalid date \"2026-13-01\" (expected YYYY-MM-DD)"]
+            ["docs/adr/20261201-use-postgres.md:4: invalid date \"2026-13-01\" (expected YYYY-MM-DD)"]
         );
     }
 
@@ -520,7 +527,7 @@ mod tests {
     fn lists_must_hold_strings() {
         let errs = errors("---\ntitle: X\nstatus: draft\ndate: 2026-12-01\ntags: db\n---\n");
         assert!(
-            errs[0].contains("`tags` must be a list of strings"),
+            errs[0].ends_with(":5: `tags` must be a list of strings"),
             "{errs:?}"
         );
     }
