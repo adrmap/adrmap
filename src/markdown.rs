@@ -8,11 +8,13 @@
 //! - A ` ```mermaid ` block becomes `<pre class="mermaid">`: the source, which `app.js` turns into a
 //!   diagram in the browser (and which stays readable without JavaScript).
 //! - Relative links and images (`./img/arch.png`) point into the ADR directory. Attachments are copied
-//!   next to the ADR pages, so the renderer prefixes them with [`RenderCtx::link_prefix`].
+//!   next to the ADR pages, so the renderer prefixes them with [`RenderCtx::link_prefix`]. A link to
+//!   another ADR of the directory (`0002-b.md#x`) goes to its page (`../0002-b/index.html#x`).
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
-use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
 use syntect::html::{ClassStyle, ClassedHTMLGenerator};
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
@@ -135,6 +137,66 @@ pub fn local_links(markdown: &str) -> Vec<LocalLink> {
     links
 }
 
+/// Where the destinations of the links and images of `markdown` are in it, as written (`./a.md#x`
+/// of `[a](./a.md#x)`, `a.md` of a reference definition `[1]: <a.md>`), in source order. Only
+/// inline links and images and reference definitions: the target of `[a][1]` is in `[1]: ...`.
+/// A destination written with escapes or entities (`a\_b.md`) is not found, so not listed.
+pub fn link_destinations(markdown: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut parser = Parser::new_ext(markdown, options()).into_offset_iter();
+    for (event, span) in parser.by_ref() {
+        let (Event::Start(Tag::Link {
+            link_type: LinkType::Inline,
+            dest_url,
+            ..
+        })
+        | Event::Start(Tag::Image {
+            link_type: LinkType::Inline,
+            dest_url,
+            ..
+        })) = event
+        else {
+            continue;
+        };
+        // The last `](dest` of the span: the text of a link may hold an image of its own.
+        if let Some(range) = find_destination(markdown, span, &dest_url, "](", true) {
+            out.push(range);
+        }
+    }
+    for (_, def) in parser.reference_definitions().iter() {
+        if let Some(range) = find_destination(markdown, def.span.clone(), &def.dest, "]:", false) {
+            out.push(range);
+        }
+    }
+    out.sort_by_key(|r| r.start);
+    out.dedup();
+    out
+}
+
+/// `dest` in `markdown[span]` right after `opener` (and blanks, and an optional `<`).
+fn find_destination(
+    markdown: &str,
+    span: Range<usize>,
+    dest: &str,
+    opener: &str,
+    last: bool,
+) -> Option<Range<usize>> {
+    if dest.is_empty() {
+        return None;
+    }
+    let text = markdown.get(span.clone())?;
+    let follows_opener = |at: &usize| {
+        let before = text[..*at].strip_suffix('<').unwrap_or(&text[..*at]);
+        before.trim_end().ends_with(opener)
+    };
+    let mut found = text
+        .match_indices(dest)
+        .map(|(i, _)| i)
+        .filter(follows_opener);
+    let at = if last { found.last() } else { found.next() }?;
+    Some(span.start + at..span.start + at + dest.len())
+}
+
 /// A link into the ADR directory: not absolute (`/x`), not a URL with a scheme (`https:`,
 /// `mailto:`), not protocol-relative (`//host`) and not only a fragment or query (`#x`, `?x`).
 pub fn is_relative(url: &str) -> bool {
@@ -159,6 +221,13 @@ fn rewrite<'a>(url: CowStr<'a>, ctx: &RenderCtx) -> CowStr<'a> {
         return url;
     }
     let rest = url.strip_prefix("./").unwrap_or(&url);
+    // `0002-b.md#x`, a link to an ADR of the same directory: its page, `../0002-b/index.html#x`.
+    let (path, suffix) = rest.split_at(rest.find(['#', '?']).unwrap_or(rest.len()));
+    if let Some(stem) = path.strip_suffix(".md") {
+        if !stem.is_empty() && !stem.contains(['/', '\\']) {
+            return format!("{}{stem}/index.html{suffix}", ctx.link_prefix).into();
+        }
+    }
     format!("{}{rest}", ctx.link_prefix).into()
 }
 
@@ -334,6 +403,38 @@ mod tests {
         assert!(out.contains("src=\"../img/arch.png\""), "{out}");
         assert!(out.contains("href=\"../files/x.pdf\""), "{out}");
         assert!(out.contains("href=\"../../shared/y.png\""), "{out}");
+    }
+
+    #[test]
+    fn links_to_other_adrs_go_to_their_page() {
+        let out = html("[a](0002-b.md) [b](./0002-b.md#context) [c](sub/x.md) [d](../README.md)");
+        assert!(out.contains("href=\"../0002-b/index.html\""), "{out}");
+        assert!(
+            out.contains("href=\"../0002-b/index.html#context\""),
+            "{out}"
+        );
+        assert!(out.contains("href=\"../sub/x.md\""), "{out}");
+        assert!(out.contains("href=\"../../README.md\""), "{out}");
+    }
+
+    #[test]
+    fn finds_link_destinations_in_the_source() {
+        let md = "[a](0001-a.md) ![i](<./img/x.png> \"t\") [![b](b.png)](0002-b.md#x)\n\
+                  [ref][1] [auto](https://x.org) `[code](c.md)`\n\n\
+                  [1]: 0003-c.md \"title\"\n[2]:\n  <0004-d.md>\n";
+        let found: Vec<&str> = link_destinations(md).into_iter().map(|r| &md[r]).collect();
+        assert_eq!(
+            found,
+            [
+                "0001-a.md",
+                "./img/x.png",
+                "b.png",
+                "0002-b.md#x",
+                "https://x.org",
+                "0003-c.md",
+                "0004-d.md"
+            ]
+        );
     }
 
     #[test]

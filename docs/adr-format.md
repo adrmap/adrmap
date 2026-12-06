@@ -114,4 +114,8 @@ The body is [CommonMark](https://commonmark.org/) with the GitHub extras: tables
   copied into the site under `adr/`, so these links work on the built site, from `file://` and in
   `preview`. In `preview`, replacing an image reloads the page.
 
+- **Links to other ADRs**: link the file of the other ADR in the same directory, e.g.
+  `[Use Postgres](20261201-use-postgres.md)`. On the site the link goes to that ADR's page, and on
+  GitHub to the file.
+
 Every ADR is checked on each `check`, `build` and `preview`: see [Validation](ci-and-publishing.md#validation).

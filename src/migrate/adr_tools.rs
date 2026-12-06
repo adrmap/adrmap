@@ -15,9 +15,14 @@
 //! ## Context
 //! ```
 
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+
 use chrono::NaiveDate;
 
 use crate::adr::Status;
+use crate::markdown::{is_relative, link_destinations};
 
 /// The file in the project root that names the ADR folder.
 pub const ADR_DIR_FILE: &str = ".adr-dir";
@@ -178,7 +183,64 @@ pub fn parse_status(line: &str) -> Option<Status> {
         .split_whitespace()
         .next()?
         .trim_matches(|c: char| !c.is_alphanumeric());
-    word.to_ascii_lowercase().parse().ok()
+    match word.to_ascii_lowercase().as_str() {
+        "superceded" => Some(Status::Superseded),
+        word => word.parse().ok(),
+    }
+}
+
+/// Rewrites the links of `body` to renamed ADRs (`renames`: old file stem → new file stem):
+/// `[x](0002-b.md)`, `[x](./0002-b.md#context)`, images, and reference definitions
+/// (`[1]: 0002-b.md`). Only the destination changes, the rest of `body` stays byte for byte. Links
+/// with a directory (`../adr/0002-b.md`), external and absolute links are left alone. Returns the
+/// new body and the number of rewritten links.
+pub fn rewrite_links(body: &str, renames: &BTreeMap<String, String>) -> (String, usize) {
+    let mut out = String::with_capacity(body.len());
+    let mut done = 0;
+    let mut count = 0;
+    for range in link_destinations(body) {
+        let Some(new) = renamed_url(&body[range.clone()], renames) else {
+            continue;
+        };
+        out.push_str(&body[done..range.start]);
+        out.push_str(&new);
+        done = range.end;
+        count += 1;
+    }
+    out.push_str(&body[done..]);
+    (out, count)
+}
+
+/// `./0002-b.md#x` → `./20160213-b.md#x` when `0002-b` is renamed.
+fn renamed_url(url: &str, renames: &BTreeMap<String, String>) -> Option<String> {
+    if !is_relative(url) {
+        return None;
+    }
+    let (path, suffix) = url.split_at(url.find(['#', '?']).unwrap_or(url.len()));
+    let (dot, name) = match path.strip_prefix("./") {
+        Some(name) => ("./", name),
+        None => ("", path),
+    };
+    let new = renames.get(name.strip_suffix(".md")?)?;
+    Some(format!("{dot}{new}.md{suffix}"))
+}
+
+/// The date `path` was first committed (`git log --diff-filter=A --follow`), run in `root`.
+/// `None` when git is not installed, `root` is not a repository or the file is not committed.
+pub fn first_commit_date(root: &Path, path: &Path) -> Option<NaiveDate> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["log", "--diff-filter=A", "--follow", "--format=%as", "--"])
+        .arg(path)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    // Newest first: with `--follow` a renamed file was added more than once.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let last = stdout.lines().rfind(|l| !l.trim().is_empty())?;
+    NaiveDate::parse_from_str(last.trim(), "%Y-%m-%d").ok()
 }
 
 /// `# 1. Record decisions` → `Some("1. Record decisions")`.
@@ -221,12 +283,13 @@ fn is_section_heading(line: &str) -> bool {
     (hashes == 1 || hashes == 2) && line[hashes..].starts_with([' ', '\n', '\r'])
 }
 
-/// `Supersedes [..](..)` / `Superseded by [..](..)`, case-insensitive.
+/// `Supersedes [..](..)` / `Superseded by [..](..)`, case-insensitive. `adr new -s` of adr-tools
+/// writes them as `Supercedes` / `Superceded by`: both spellings are understood.
 fn relation(line: &str) -> Option<Relation> {
     if !line.contains("](") {
         return None;
     }
-    let lower = line.to_ascii_lowercase();
+    let lower = line.to_ascii_lowercase().replace("supercede", "supersede");
     if lower.starts_with("superseded by ") {
         Some(Relation::SupersededBy)
     } else if lower.starts_with("supersedes ") {
@@ -312,6 +375,7 @@ mod tests {
             Some(Status::Deprecated)
         );
         assert_eq!(parse_status("draft"), Some(Status::Draft));
+        assert_eq!(parse_status("Superceded"), Some(Status::Superseded));
         assert_eq!(parse_status("In discussion"), None);
         assert_eq!(parse_status(""), None);
     }
@@ -326,6 +390,20 @@ mod tests {
         assert_eq!(targets, ["0002-b", "0003-c", "0004-d"]);
         assert_eq!(adr.status_text(), None);
         assert_eq!(adr.body_rest, "## Context\n\nX\n");
+    }
+
+    #[test]
+    fn supercede_spelling_of_adr_tools() {
+        let old = parse_adr_tools_adr(
+            "# 8. A\n\nDate: 2017-02-21\n\n## Status\n\nSuperceded by [10. B](0010-b.md)\n\n## Context\n\nX\n",
+        );
+        assert_eq!(old.links, [(Relation::SupersededBy, "0010-b".to_string())]);
+        assert_eq!(old.body_rest, "## Context\n\nX\n");
+        let new = parse_adr_tools_adr(
+            "# 10. B\n\nDate: 2026-12-06\n\n## Status\n\nAccepted\n\nSupercedes [8. A](0008-a.md)\n\n## Context\n\nX\n",
+        );
+        assert_eq!(new.links, [(Relation::Supersedes, "0008-a".to_string())]);
+        assert_eq!(new.status_text(), Some("Accepted"));
     }
 
     #[test]
@@ -360,6 +438,41 @@ mod tests {
         let adr = parse_adr_tools_adr(&src);
         assert_eq!(adr.status_text(), Some("Proposed"));
         assert_eq!(adr.body_rest, rest);
+    }
+
+    fn renames() -> BTreeMap<String, String> {
+        [("0001-a", "20160212-a"), ("0002-b", "20160213-b")]
+            .into_iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn rewrites_links_to_renamed_adrs() {
+        let body = "Amends [2. B](0002-b.md)\n\n## Context\n\nsee [ADR 1](0001-a.md), [B](./0002-b.md#context),\n\
+                    ![d](0001-a.md?x) and [the first][1].\n\n[1]: 0001-a.md \"A\"\n";
+        let (new, count) = rewrite_links(body, &renames());
+        assert_eq!(
+            new,
+            "Amends [2. B](20160213-b.md)\n\n## Context\n\nsee [ADR 1](20160212-a.md), [B](./20160213-b.md#context),\n\
+             ![d](20160212-a.md?x) and [the first][1].\n\n[1]: 20160212-a.md \"A\"\n"
+        );
+        assert_eq!(count, 5);
+    }
+
+    #[test]
+    fn other_links_are_left_alone() {
+        let body = "[w](https://github.com/x/0001-a.md) [r](../README.md) [d](../adr/0001-a.md)\n\
+                    [n](0003-c.md) [abs](/0001-a.md) [top](#context) `[code](0001-a.md)`\n\n\
+                    ```\n[block](0001-a.md)\n```\n";
+        assert_eq!(rewrite_links(body, &renames()), (body.to_string(), 0));
+    }
+
+    #[test]
+    fn no_git_no_commit_date() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("0001-a.md"), "# 1. A\n").unwrap();
+        assert_eq!(first_commit_date(tmp.path(), Path::new("0001-a.md")), None);
     }
 
     #[test]

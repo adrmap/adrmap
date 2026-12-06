@@ -15,7 +15,7 @@ use crate::config::{Config, PackageConfig};
 use crate::frontmatter;
 use crate::slug::candidates;
 use crate::validate::{validate, Diagnostic};
-use adr_tools::{parse_adr_tools_adr, split_number, Relation};
+use adr_tools::{parse_adr_tools_adr, rewrite_links, split_number, Relation};
 use log4brains::{parse_deciders, parse_l4b_adr, parse_status, parse_tags, L4bConfig, L4bStatus};
 
 /// Files of a log4brains ADR folder that are not ADRs (lowercase).
@@ -40,6 +40,17 @@ pub struct FilePlan {
     pub package: Option<String>,
     pub outcome: Outcome,
     pub warnings: Vec<String>,
+    /// How many links of the body were rewritten to the new names of renamed ADRs.
+    pub links_rewritten: usize,
+}
+
+/// The date of an adr-tools ADR without a (valid) `Date:` line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FallbackDate {
+    /// The date the file was first committed.
+    GitHistory(NaiveDate),
+    /// Not committed, or no git: the day of the migration.
+    Today(NaiveDate),
 }
 
 #[derive(Debug)]
@@ -113,6 +124,7 @@ pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String, Option<String>)>) -> P
             package,
             outcome,
             warnings,
+            links_rewritten: 0,
         });
     }
     finish(config, plans, superseded_by, BTreeMap::new())
@@ -120,8 +132,14 @@ pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String, Option<String>)>) -> P
 
 /// The plan for an adr-tools project named `name` whose ADRs are in `dir`: `files` are every
 /// `*.md` of that folder as (path, content). The ADRs are renamed from `NNNN-slug.md` to
-/// `YYYYMMDD-slug.md`.
-pub fn plan_adr_tools(name: &str, dir: &str, files: Vec<(PathBuf, String)>) -> Plan {
+/// `YYYYMMDD-slug.md`, and the links between them are rewritten to the new names.
+/// `fallback_date` dates an ADR without a valid `Date:` line.
+pub fn plan_adr_tools(
+    name: &str,
+    dir: &str,
+    files: Vec<(PathBuf, String)>,
+    fallback_date: &dyn Fn(&Path) -> FallbackDate,
+) -> Plan {
     let mut config = Config::new(name);
     config.adr.dirs = Some(vec![dir.to_string()]);
 
@@ -130,7 +148,7 @@ pub fn plan_adr_tools(name: &str, dir: &str, files: Vec<(PathBuf, String)>) -> P
     let mut links: Vec<(usize, Vec<(Relation, String)>)> = Vec::new();
     for (path, src) in files {
         let mut warnings = Vec::new();
-        let outcome = match convert_adr_tools(&path, &src, &mut warnings) {
+        let outcome = match convert_adr_tools(&path, &src, fallback_date, &mut warnings) {
             Ok((adr, adr_links)) => {
                 links.push((plans.len(), adr_links));
                 let content = adr.to_markdown();
@@ -147,6 +165,7 @@ pub fn plan_adr_tools(name: &str, dir: &str, files: Vec<(PathBuf, String)>) -> P
             package: None,
             outcome,
             warnings,
+            links_rewritten: 0,
         });
     }
 
@@ -173,6 +192,18 @@ pub fn plan_adr_tools(name: &str, dir: &str, files: Vec<(PathBuf, String)>) -> P
         adr.path = new_path.clone();
         file.new_path = Some(new_path);
         renames.insert(old, new);
+    }
+
+    // Links between ADRs in the bodies (the `Amends [..](..)` lines too) follow the new names.
+    for file in &mut plans {
+        if let Outcome::Migrated { adr, content } = &mut file.outcome {
+            let (body, count) = rewrite_links(&adr.body, &renames);
+            if count > 0 {
+                adr.body = body;
+                *content = adr.to_markdown();
+                file.links_rewritten = count;
+            }
+        }
     }
 
     let mut superseded_by: Vec<(usize, String)> = Vec::new();
@@ -260,7 +291,13 @@ fn finish(
             }
         }
     }
-    diagnostics.extend(validate(&adrs));
+    // The renamed ADRs are not on disk yet: links to them are not missing.
+    let targets: HashSet<PathBuf> = plans.iter().map(|f| f.target().to_path_buf()).collect();
+    diagnostics.extend(
+        validate(&adrs)
+            .into_iter()
+            .filter(|d| !links_to_a_target(d, &targets)),
+    );
     Plan {
         config,
         files: plans,
@@ -274,6 +311,7 @@ fn finish(
 fn convert_adr_tools(
     path: &Path,
     src: &str,
+    fallback_date: &dyn Fn(&Path) -> FallbackDate,
     warnings: &mut Vec<String>,
 ) -> Result<(Adr, Vec<(Relation, String)>), Outcome> {
     let id = file_id(path);
@@ -289,21 +327,25 @@ fn convert_adr_tools(
     }
     let parsed = parse_adr_tools_adr(src);
 
-    let mut problems = Vec::new();
-    let title = parsed.title.clone().filter(|t| !t.is_empty());
-    if title.is_none() {
-        problems.push("no `# N. Title` heading at the top".to_string());
-    }
-    let date = parsed.date();
-    match parsed.date.as_deref() {
-        None => problems.push("no `Date:` line".to_string()),
-        Some(d) if date.is_none() => {
-            problems.push(format!("invalid date `{d}` (expected YYYY-MM-DD)"))
+    let Some(title) = parsed.title.clone().filter(|t| !t.is_empty()) else {
+        return Err(Outcome::Skipped(
+            "no `# N. Title` heading at the top".into(),
+        ));
+    };
+    let date = match (parsed.date(), parsed.date.as_deref()) {
+        (Some(date), _) => date,
+        (None, written) => {
+            let problem = match written {
+                None => "no `Date:` line".to_string(),
+                Some(d) => format!("invalid date `{d}`"),
+            };
+            let (date, source) = match fallback_date(path) {
+                FallbackDate::GitHistory(date) => (date, "date taken from git history"),
+                FallbackDate::Today(date) => (date, "date missing, using today"),
+            };
+            warnings.push(format!("{problem}: {source} ({date})"));
+            date
         }
-        Some(_) => {}
-    }
-    let (Some(title), Some(date)) = (title, date) else {
-        return Err(Outcome::Skipped(problems.join("; ")));
     };
 
     let superseded = parsed
@@ -447,6 +489,16 @@ fn convert(
         body: l4b.body_rest,
     };
     Ok((adr, target))
+}
+
+/// A "link target not found" warning about a link to one of `targets`.
+fn links_to_a_target(diagnostic: &Diagnostic, targets: &HashSet<PathBuf>) -> bool {
+    let Some(url) = diagnostic.message.strip_prefix("link target not found: ") else {
+        return false;
+    };
+    let path = url.split(['#', '?']).next().unwrap_or_default();
+    let dir = diagnostic.path.parent().unwrap_or(Path::new(""));
+    targets.contains(&dir.join(path))
 }
 
 fn file_id(path: &Path) -> String {
@@ -603,6 +655,17 @@ mod tests {
         assert!(matches!(plan.files[2].outcome, Outcome::Skipped(_)));
     }
 
+    /// Without a `Date:` line: committed on 2016-01-09, or not at all (`0009-*`).
+    fn plan_at(name: &str, dir: &str, files: Vec<(PathBuf, String)>) -> Plan {
+        plan_adr_tools(name, dir, files, &|path| {
+            if path.ends_with("0009-z.md") {
+                FallbackDate::Today(NaiveDate::from_ymd_opt(2026, 12, 6).unwrap())
+            } else {
+                FallbackDate::GitHistory(NaiveDate::from_ymd_opt(2016, 1, 9).unwrap())
+            }
+        })
+    }
+
     fn at(name: &str, src: &str) -> (PathBuf, String) {
         (PathBuf::from(format!("doc/adr/{name}")), src.to_string())
     }
@@ -620,7 +683,7 @@ mod tests {
 
     #[test]
     fn adr_tools_adrs_are_renamed_by_date() {
-        let plan = plan_adr_tools(
+        let plan = plan_at(
             "demo",
             "doc/adr",
             vec![at(
@@ -646,7 +709,7 @@ mod tests {
 
     #[test]
     fn adr_tools_name_clashes_get_a_number() {
-        let plan = plan_adr_tools(
+        let plan = plan_at(
             "demo",
             "doc/adr",
             vec![
@@ -681,7 +744,7 @@ mod tests {
 
     #[test]
     fn adr_tools_supersede_links_use_the_new_ids() {
-        let plan = plan_adr_tools(
+        let plan = plan_at(
             "demo",
             "doc/adr",
             vec![
@@ -724,7 +787,7 @@ mod tests {
 
     #[test]
     fn adr_tools_statuses() {
-        let plan = plan_adr_tools(
+        let plan = plan_at(
             "demo",
             "doc/adr",
             vec![
@@ -750,28 +813,78 @@ mod tests {
     }
 
     #[test]
-    fn adr_tools_without_a_date_or_number_are_left_alone() {
-        let plan = plan_adr_tools(
+    fn adr_tools_without_a_date_take_it_from_git_or_today() {
+        let plan = plan_at(
             "demo",
             "doc/adr",
             vec![
                 at("0001-a.md", "# 1. A\n\n## Status\n\nAccepted\n"),
                 at("0002-b.md", &adr_at(2, "B", "12/02/2016", "Accepted")),
+                at("0009-z.md", "# 9. Z\n\n## Status\n\nAccepted\n"),
                 at("README.md", "# ADRs\n"),
+                at("0003-c.md", "## Status\n\nAccepted\n"),
             ],
         );
-        match &plan.files[0].outcome {
-            Outcome::Skipped(reason) => assert_eq!(reason, "no `Date:` line"),
+        assert_eq!(
+            outcome(&plan, "0001-a.md").warnings,
+            ["no `Date:` line: date taken from git history (2016-01-09)"]
+        );
+        assert_eq!(
+            outcome(&plan, "0001-a.md").new_path.as_deref(),
+            Some(Path::new("doc/adr/20160109-a.md"))
+        );
+        assert_eq!(
+            outcome(&plan, "0002-b.md").warnings,
+            ["invalid date `12/02/2016`: date taken from git history (2016-01-09)"]
+        );
+        assert_eq!(
+            outcome(&plan, "0009-z.md").warnings,
+            ["no `Date:` line: date missing, using today (2026-12-06)"]
+        );
+        assert_eq!(
+            migrated(&plan, "0009-z.md").date,
+            NaiveDate::from_ymd_opt(2026, 12, 6).unwrap()
+        );
+        assert!(matches!(
+            outcome(&plan, "README.md").outcome,
+            Outcome::Ignored(_)
+        ));
+        match &outcome(&plan, "0003-c.md").outcome {
+            Outcome::Skipped(reason) => assert_eq!(reason, "no `# N. Title` heading at the top"),
             other => panic!("{other:?}"),
         }
-        match &plan.files[1].outcome {
-            Outcome::Skipped(reason) => {
-                assert_eq!(reason, "invalid date `12/02/2016` (expected YYYY-MM-DD)")
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(matches!(plan.files[2].outcome, Outcome::Ignored(_)));
-        assert!(plan.files.iter().all(|f| f.new_path.is_none()));
-        assert!(plan.renames.is_empty());
+        assert_eq!(plan.renames.len(), 3);
+    }
+
+    #[test]
+    fn adr_tools_links_follow_the_new_names() {
+        let plan = plan_at(
+            "demo",
+            "doc/adr",
+            vec![
+                at(
+                    "0001-a.md",
+                    "# 1. A\n\nDate: 2016-01-01\n\n## Status\n\nAccepted\n\nAmended by [2. B](0002-b.md)\n\n## Context\n\nX\n",
+                ),
+                at(
+                    "0002-b.md",
+                    "# 2. B\n\nDate: 2016-01-02\n\n## Status\n\nAccepted\n\nAmends [1. A](0001-a.md)\n\n## Context\n\nsee [ADR 1](./0001-a.md#context) and [the web](https://x.org/0001-a.md)\n",
+                ),
+            ],
+        );
+        let (_, a) = plan.migrated().next().unwrap();
+        assert!(
+            a.ends_with("---\n\nAmended by [2. B](20160102-b.md)\n\n## Context\n\nX\n"),
+            "{a}"
+        );
+        let b = plan.migrated().nth(1).unwrap();
+        assert!(
+            b.1.ends_with("---\n\nAmends [1. A](20160101-a.md)\n\n## Context\n\nsee [ADR 1](./20160101-a.md#context) and [the web](https://x.org/0001-a.md)\n"),
+            "{}",
+            b.1
+        );
+        assert_eq!(b.0.links_rewritten, 2);
+        assert_eq!(outcome(&plan, "0001-a.md").links_rewritten, 1);
+        assert!(migrated(&plan, "0002-b.md").supersedes.is_empty());
     }
 }

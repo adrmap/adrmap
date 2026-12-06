@@ -10,6 +10,20 @@ use tempfile::TempDir;
 
 const OLD_SESSIONS: &str = "doc/adr/20160220-keep-sessions-in-process-memory.md";
 const NEW_SESSIONS: &str = "doc/adr/20160401-keep-sessions-in-redis.md";
+const QUEUE: &str = "doc/adr/20160304-send-reminder-emails-from-a-queue.md";
+/// `0006-send-reminders-in-a-daily-batch.md` has no `Date:` line: in a git repository it gets
+/// the date of its first commit (see [`commit_all`]).
+const BATCH: &str = "doc/adr/20160502-send-reminders-in-a-daily-batch.md";
+
+/// The ADRs of `adr-tools-sample` after the migration in a git repository.
+const MIGRATED: [&str; 6] = [
+    "20160212-record-architecture-decisions",
+    "20160220-keep-sessions-in-process-memory",
+    "20160304-send-reminder-emails-from-a-queue",
+    "20160310-split-the-admin-ui-into-its-own-app",
+    "20160401-keep-sessions-in-redis",
+    "20160502-send-reminders-in-a-daily-batch",
+];
 
 fn adrmap(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("adrmap").unwrap();
@@ -42,11 +56,14 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// Every file under `dir` (relative path → content).
+/// Every file under `dir` but `.git` (relative path → content).
 fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
+            if path.ends_with(".git") {
+                continue;
+            }
             if path.is_dir() {
                 walk(root, &path, out);
             } else {
@@ -58,6 +75,29 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut out = BTreeMap::new();
     walk(dir, dir, &mut out);
     out
+}
+
+/// `git init` and one commit of every file, dated 2016-05-02.
+fn commit_all(dir: &Path) {
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", "2016-05-02T10:00:00Z")
+            .env("GIT_COMMITTER_DATE", "2016-05-02T10:00:00Z")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "ADRs"]);
+}
+
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
 fn read(dir: &Path, rel: &str) -> String {
@@ -86,8 +126,13 @@ fn dry_run_writes_nothing_and_reports_the_new_names() {
             "doc/adr/0001-record-architecture-decisions.md → doc/adr/20160212-record-architecture-decisions.md\n  title:      Record architecture decisions\n  status:     accepted\n  date:       2016-02-12\n",
         ))
         .stdout(predicate::str::contains(
-            "doc/adr/0003-send-reminder-emails-from-a-queue.md → doc/adr/20160304-send-reminder-emails-from-a-queue.md\n  title:      Send reminder emails from a queue\n  status:     proposed\n",
+            "doc/adr/0003-send-reminder-emails-from-a-queue.md → doc/adr/20160304-send-reminder-emails-from-a-queue.md\n  title:      Send reminder emails from a queue\n  status:     proposed\n  date:       2016-03-04\n  tags:       -\n  deciders:   -\n  links:      3 rewritten to the new names\n",
         ))
+        .stdout(predicate::str::contains(format!(
+            "  links:      1 rewritten to the new name\n  warning: no `Date:` line: date missing, using today ({})\n",
+            today()
+        )))
+        .stdout(predicate::str::contains("not found").not())
         .stdout(predicate::str::contains(
             "doc/adr/0004-split-the-admin-ui-into-its-own-app.md → doc/adr/20160310-split-the-admin-ui-into-its-own-app.md\n  title:      Split the admin UI into its own app\n  status:     draft\n  date:       2016-03-10\n  tags:       -\n  deciders:   -\n  warning: unknown status `In discussion`, set to draft\n",
         ))
@@ -99,7 +144,7 @@ fn dry_run_writes_nothing_and_reports_the_new_names() {
         ))
         .stdout(predicate::str::contains("  dirs = [\"doc/adr\"]\n"))
         .stdout(predicate::str::contains(
-            "Summary: 5 migrated, 0 skipped, 1 with warnings, 0 ignored, 5 renamed",
+            "Summary: 6 migrated, 0 skipped, 2 with warnings, 0 ignored, 6 renamed, 5 links rewritten",
         ));
     assert_eq!(snapshot(tmp.path()), before);
 }
@@ -108,41 +153,78 @@ fn dry_run_writes_nothing_and_reports_the_new_names() {
 fn migrate_renames_converts_and_checks_clean() {
     let tmp = fixture("adr-tools-sample");
     let dir = tmp.path();
+    commit_all(dir);
     let before = snapshot(dir);
     adrmap(dir)
         .arg("migrate")
         .assert()
         .success()
-        .stdout(predicate::str::contains("Created adrmap.toml\n"));
+        .stdout(predicate::str::contains("Created adrmap.toml\n"))
+        .stdout(predicate::str::contains(
+            "  warning: no `Date:` line: date taken from git history (2016-05-02)\n",
+        ));
 
-    assert_eq!(
-        names(&dir.join("doc/adr")),
-        [
-            "20160212-record-architecture-decisions.md",
-            "20160220-keep-sessions-in-process-memory.md",
-            "20160304-send-reminder-emails-from-a-queue.md",
-            "20160310-split-the-admin-ui-into-its-own-app.md",
-            "20160401-keep-sessions-in-redis.md",
-        ]
-    );
+    let expected: Vec<String> = MIGRATED.iter().map(|id| format!("{id}.md")).collect();
+    assert_eq!(names(&dir.join("doc/adr")), expected);
+
+    // `0001-x.md` → `20160212-x.md` in a link: `[..](0001-x.md`, `[..](./0001-x.md#a`, `[1]: 0001-x.md`.
+    let renamed = |text: &str| {
+        let mut text = text.to_string();
+        for (i, id) in MIGRATED.iter().enumerate() {
+            let old = format!("{:04}-{}.md", i + 1, id.split_once('-').unwrap().1);
+            for link in ["](", "](./", "]: "] {
+                text = text.replace(&format!("{link}{old}"), &format!("{link}{id}.md"));
+            }
+        }
+        text
+    };
 
     // Every ADR starts with a frontmatter; the title, `Date:` and `## Status` are gone from the
-    // body, and the rest (from `## Context` on) is unchanged, byte for byte.
-    for (rel, old) in &before {
+    // body, and the rest (from `## Context` on) is unchanged, byte for byte, but for the links to
+    // the renamed ADRs.
+    for (rel, old) in before.iter().filter(|(rel, _)| rel.starts_with("doc/adr")) {
         let old = String::from_utf8(old.clone()).unwrap();
         let name = rel.file_name().unwrap().to_str().unwrap();
-        let slug = name.split_once('-').unwrap().1;
-        let new_name = fs::read_dir(dir.join("doc/adr"))
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .find(|n| n.ends_with(&format!("-{slug}")) && n.len() == slug.len() + 9)
-            .unwrap();
+        let number: usize = name[..4].parse().unwrap();
+        let new_name = format!("{}.md", MIGRATED[number - 1]);
         let new = read(dir, &format!("doc/adr/{new_name}"));
         assert!(new.starts_with("---\ntitle: "), "{new_name}");
         let (_, body) = new[4..].split_once("\n---\n\n").unwrap();
-        assert_eq!(body, &old[old.find("## Context").unwrap()..], "{new_name}");
+        let context = &body[body.find("## Context").unwrap()..];
+        assert_eq!(
+            context,
+            renamed(&old[old.find("## Context").unwrap()..]),
+            "{new_name}"
+        );
         assert!(!body.contains("Date:") && !body.contains("## Status"));
     }
+
+    // No link to an old name is left; external links and links to other files are unchanged.
+    let old_link = regex::Regex::new(r"(\]\(|\]\(\./|\]: )0[0-9]{3}-").unwrap();
+    for id in MIGRATED {
+        let text = read(dir, &format!("doc/adr/{id}.md"));
+        assert!(!old_link.is_match(&text), "{id}: {text}");
+    }
+    let queue = read(dir, QUEUE);
+    assert!(queue.contains("(see [ADR 1](20160212-record-architecture-decisions.md))"));
+    assert!(queue.contains("([sessions](./20160220-keep-sessions-in-process-memory.md#context))"));
+    assert!(queue.contains(
+        "[adr-tools example](https://github.com/npryce/adr-tools/blob/master/doc/adr/0001-record-architecture-decisions.md)"
+    ));
+    assert!(queue.contains("[ADR index](../README.md)"));
+    assert!(
+        read(dir, NEW_SESSIONS).ends_with("\n[old]: 20160220-keep-sessions-in-process-memory.md\n")
+    );
+
+    // `Amends` / `Amended by` stay in the body, where `## Status` was, with the new names.
+    assert!(queue.contains(
+        "---\n\nAmended by [6. Send reminders in a daily batch](20160502-send-reminders-in-a-daily-batch.md)\n\n## Context\n"
+    ));
+    let batch = read(dir, BATCH);
+    assert!(batch.contains("\ndate: 2016-05-02\n"), "{batch}");
+    assert!(batch.contains(
+        "---\n\nAmends [3. Send reminder emails from a queue](20160304-send-reminder-emails-from-a-queue.md)\n\n## Context\n"
+    ));
 
     assert_eq!(
         read(dir, "doc/adr/20160212-record-architecture-decisions.md")
@@ -171,8 +253,19 @@ fn migrate_renames_converts_and_checks_clean() {
         .arg("check")
         .assert()
         .success()
-        .stdout(predicate::str::contains("Checked 5 ADRs: no problems"));
+        .stdout(predicate::str::contains("Checked 6 ADRs: no problems"));
     adrmap(dir).arg("build").assert().success();
+    let page = read(
+        dir,
+        ".adrmap/out/adr/20160304-send-reminder-emails-from-a-queue/index.html",
+    );
+    for href in [
+        "../20160502-send-reminders-in-a-daily-batch/index.html",
+        "../20160212-record-architecture-decisions/index.html",
+        "../20160220-keep-sessions-in-process-memory/index.html#context",
+    ] {
+        assert!(page.contains(&format!("href=\"{href}\"")), "{href}: {page}");
+    }
     let page = read(
         dir,
         ".adrmap/out/adr/20160220-keep-sessions-in-process-memory/index.html",
@@ -266,31 +359,33 @@ fn existing_config_needs_force() {
 }
 
 #[test]
-fn missing_date_is_skipped_and_clashes_get_a_number() {
+fn missing_date_without_git_is_today_and_clashes_get_a_number() {
     let tmp = fixture("adr-tools-edge-cases");
     let dir = tmp.path();
-    let no_date = read(dir, "doc/adr/0003-use-redis-for-caching.md");
+    let today = today();
+    let no_date = format!("{}-use-redis-for-caching.md", today.replace('-', ""));
     adrmap(dir)
         .arg("migrate")
         .assert()
         .success()
+        .stdout(predicate::str::contains(format!(
+            "doc/adr/0003-use-redis-for-caching.md → doc/adr/{no_date}\n"
+        )))
+        .stdout(predicate::str::contains(format!(
+            "  warning: no `Date:` line: date missing, using today ({today})\n"
+        )))
         .stdout(predicate::str::contains(
-            "doc/adr/0003-use-redis-for-caching.md: skipped: no `Date:` line",
-        ))
-        .stdout(predicate::str::contains(
-            "Fix by hand:\n  doc/adr/0003-use-redis-for-caching.md: no `Date:` line\n",
-        ))
-        .stdout(predicate::str::contains(
-            "Summary: 2 migrated, 1 skipped, 0 with warnings, 0 ignored, 2 renamed",
+            "Summary: 3 migrated, 0 skipped, 1 with warnings, 0 ignored, 3 renamed",
         ));
     assert_eq!(
         names(&dir.join("doc/adr")),
         [
-            "0003-use-redis-for-caching.md",
-            "20200101-use-kafka-2.md",
-            "20200101-use-kafka.md",
+            "20200101-use-kafka-2.md".to_string(),
+            "20200101-use-kafka.md".to_string(),
+            no_date.clone(),
         ]
     );
-    assert_eq!(read(dir, "doc/adr/0003-use-redis-for-caching.md"), no_date);
+    assert!(read(dir, &format!("doc/adr/{no_date}")).contains(&format!("\ndate: {today}\n")));
     assert!(read(dir, "doc/adr/20200101-use-kafka-2.md").contains("\nstatus: rejected\n"));
+    adrmap(dir).arg("check").assert().success();
 }
