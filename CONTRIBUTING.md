@@ -66,6 +66,11 @@ ADRMAP_BIN=target/release/adrmap cargo test --release --test perf -- --ignored -
 The install scripts are tested against a fake local release: `scripts/test-install.sh <binary>`
 (also linted with `shellcheck`) and `scripts/test-install.ps1 <binary.exe>`.
 
+The [pre-commit](https://pre-commit.com) hooks of `.pre-commit-hooks.yaml` are tested with
+`pre-commit try-repo` on the fixtures in `tests/fixtures/action/`: `scripts/test-pre-commit.sh`
+(`adrmap-check`, builds adrmap from the checkout) and `scripts/test-pre-commit.sh
+adrmap-check-system` (needs `adrmap` on `PATH`). Both need `pip install pre-commit`.
+
 ## Release
 
 Releases are built by `.github/workflows/release.yml` when a `vX.Y.Z` (or `vX.Y.Z-pre`) tag is

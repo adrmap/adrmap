@@ -80,7 +80,7 @@ mobile): [docs/themes](docs/themes/README.md).
 - [The website](docs/website.md): themes, dark mode, search, filters
 - [Monorepos](docs/monorepo.md): several ADR directories and packages on one site
 - [Configuration](docs/configuration.md): the full `adrmap.toml` reference
-- [Validation, CI and publishing](docs/ci-and-publishing.md): checks, the GitHub Action (`uses: adrmap/adrmap@v0`) with PR annotations, GitHub Pages
+- [Validation, CI and publishing](docs/ci-and-publishing.md): checks, the GitHub Action (`uses: adrmap/adrmap@v0`) with PR annotations, pre-commit hook, GitHub Pages
 - [Migrating from log4brains](docs/migrating-from-log4brains.md)
 - [Migrating from adr-tools](docs/migrating-from-adr-tools.md)
 - [Theme screenshots](docs/themes/README.md)

@@ -68,7 +68,7 @@ jobs:
             cargo test --release --locked --test perf -- --ignored --nocapture | tee perf.log
           grep "ADR build:" perf.log | sed 's/ (.*//' >> "$GITHUB_STEP_SUMMARY"
       - name: shellcheck
-        run: shellcheck install.sh scripts/test-install.sh
+        run: shellcheck install.sh scripts/test-install.sh scripts/test-pre-commit.sh
       - name: install.sh against the built binary
         run: scripts/test-install.sh "target/$TARGET/release/adrmap"
 
@@ -114,6 +114,30 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/test-install.ps1 target/release/adrmap.exe
+
+  # The pre-commit hooks of .pre-commit-hooks.yaml, with `pre-commit try-repo` on an invalid and a
+  # valid fixture (scripts/test-pre-commit.sh): adrmap-check builds adrmap from this checkout,
+  # adrmap-check-system runs the binary built here from PATH.
+  pre-commit:
+    name: pre-commit hooks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-hooks.yaml', 'Cargo.lock') }}
+      - run: pip install pre-commit
+      - name: adrmap-check (language rust)
+        run: scripts/test-pre-commit.sh adrmap-check
+      - run: cargo build --locked
+      - name: adrmap-check-system (language system)
+        run: PATH="$PWD/target/debug:$PATH" scripts/test-pre-commit.sh adrmap-check-system
 
   # Supply-chain gate: RustSec advisories, licences, bans and sources (deny.toml).
   cargo-deny:
