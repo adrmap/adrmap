@@ -126,7 +126,8 @@ order as with `build`; the summary goes to stdout (`Checked 12 ADRs from 3 locat
 in a [monorepo](monorepo.md), `Checked 3 ADRs: 0 errors, 2 warnings` with warnings only).
 
 The exit code is **1** if there is any error and 0 otherwise, so warnings alone do not fail it.
-Use it in CI (see [In CI](ci-and-publishing.md#in-ci)) or before a commit.
+Use it in CI (see [In CI](ci-and-publishing.md#in-ci)) or before a commit (see
+[pre-commit](ci-and-publishing.md#pre-commit)).
 
 ## adrmap build
 

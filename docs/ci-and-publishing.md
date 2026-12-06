@@ -46,6 +46,56 @@ jobs:
       - run: ~/.local/bin/adrmap check   # fails the job on invalid ADRs
 ```
 
+## pre-commit
+
+With [pre-commit](https://pre-commit.com), `adrmap check` runs before every commit, and a commit
+with an invalid ADR is stopped. Add this to `.pre-commit-config.yaml` in your repository:
+
+```yaml
+repos:
+  - repo: https://github.com/adrmap/adrmap
+    rev: v0.4.0   # an adrmap release tag; the hooks exist in the releases after 0.3.0
+    hooks:
+      - id: adrmap-check
+```
+
+then run `pip install pre-commit && pre-commit install` once. A commit with `status: foo` then
+fails:
+
+```text
+adrmap check.............................................................Failed
+- hook id: adrmap-check
+- exit code: 1
+
+docs/adr/20261201-use-postgres.md: unknown status "foo" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)
+error: 1 error in the ADRs
+```
+
+There are two hooks; pick one:
+
+| Hook | How it gets adrmap | Needs |
+| --- | --- | --- |
+| `adrmap-check` | pre-commit builds it from the source of `rev` (`language: rust`). The first run takes a few minutes; after that the build is cached in `~/.cache/pre-commit`. | A Rust toolchain: pre-commit uses `cargo` from `PATH`, and installs one itself with rustup if there is none. |
+| `adrmap-check-system` | runs the `adrmap` on `PATH` (`language: system`); fast from the first run. | adrmap [installed](installation.md) by every developer (and in CI). Without it the hook fails with ``Executable `adrmap` not found``. |
+
+Things to know:
+
+- **The whole project is checked.** The hooks do not get the committed file names
+  (`pass_filenames: false`): `supersedes` links span ADRs, so `adrmap check` validates all of them,
+  in the directory where `git commit` runs (the repository root).
+- **When it runs.** Only when a `.md` file or `adrmap.toml` is part of the commit; otherwise the
+  hook shows `(no files to check) Skipped`. `pre-commit run adrmap-check --all-files` runs it by
+  hand.
+- **Warnings.** Warnings alone (e.g. a missing image) do not stop the commit, and pre-commit shows
+  a hook's output only when it fails. To see them on success, add `verbose: true` to the hook in
+  `.pre-commit-config.yaml`.
+- **`adrmap.toml` in a subdirectory.** `adrmap check` has no option to run in another directory, so
+  the hooks only work with `adrmap.toml` (or, without one, the `docs/adr` directories) found from
+  the repository root. With [discovery](monorepo.md) that already covers `docs/adr` directories at
+  any depth; if `adrmap.toml` itself lives in a subdirectory, use a
+  [local hook](https://pre-commit.com/#repository-local-hooks) instead, e.g. `entry: sh -c 'cd
+  web && adrmap check'` with `language: system`.
+
 ## Publishing on GitHub Pages
 
 Set *Settings → Pages → Source* to **GitHub Actions** and add `.github/workflows/adr-site.yml`:

@@ -1,0 +1,21 @@
+# pre-commit hooks (https://pre-commit.com), see docs/ci-and-publishing.md#pre-commit.
+# Both run `adrmap check` once on the whole project (supersedes links span files), and only when
+# a Markdown file or adrmap.toml is part of the commit.
+
+# Builds adrmap from this repository at the configured `rev` (first run: a few minutes).
+- id: adrmap-check
+  name: adrmap check
+  description: Validate the ADRs and adrmap.toml (adrmap built from source by pre-commit).
+  entry: adrmap check
+  language: rust
+  pass_filenames: false
+  files: '(\.md|adrmap\.toml)$'
+
+# Runs the `adrmap` on PATH (install it yourself, see docs/installation.md); fast.
+- id: adrmap-check-system
+  name: adrmap check
+  description: Validate the ADRs and adrmap.toml with the adrmap on PATH.
+  entry: adrmap check
+  language: system
+  pass_filenames: false
+  files: '(\.md|adrmap\.toml)$'
