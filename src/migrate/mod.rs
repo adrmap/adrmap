@@ -1,8 +1,11 @@
-//! `adrmap migrate`: what to change in a log4brains project, computed without touching the disk
-//! (except for the link checks of validation). The command prints or applies the [`Plan`].
+//! `adrmap migrate`: what to change in a log4brains or an adr-tools project, computed without
+//! touching the disk (except for the link checks of validation). The command prints or applies
+//! the [`Plan`].
 
+pub mod adr_tools;
 pub mod log4brains;
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
@@ -10,7 +13,9 @@ use chrono::NaiveDate;
 use crate::adr::{split_frontmatter, Adr, AdrKey, Status};
 use crate::config::{Config, PackageConfig};
 use crate::frontmatter;
+use crate::slug::candidates;
 use crate::validate::{validate, Diagnostic};
+use adr_tools::{parse_adr_tools_adr, split_number, Relation};
 use log4brains::{parse_deciders, parse_l4b_adr, parse_status, parse_tags, L4bConfig, L4bStatus};
 
 /// Files of a log4brains ADR folder that are not ADRs (lowercase).
@@ -20,6 +25,8 @@ const NOT_ADRS: [&str; 3] = ["index.md", "template.md", "readme.md"];
 pub struct Plan {
     pub config: Config,
     pub files: Vec<FilePlan>,
+    /// The renamed ADRs: old file stem → new file stem.
+    pub renames: BTreeMap<String, String>,
     /// Validation of the migrated ADRs, as they will be after the migration.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -27,6 +34,8 @@ pub struct Plan {
 #[derive(Debug)]
 pub struct FilePlan {
     pub path: PathBuf,
+    /// The new path of a renamed ADR: the old file is removed.
+    pub new_path: Option<PathBuf>,
     /// The package of the ADR folder, `None` for a global one.
     pub package: Option<String>,
     pub outcome: Outcome,
@@ -41,6 +50,13 @@ pub enum Outcome {
     Skipped(String),
     /// Not an ADR (index.md, template.md): left unchanged.
     Ignored(String),
+}
+
+impl FilePlan {
+    /// The path of the file after the migration.
+    pub fn target(&self) -> &Path {
+        self.new_path.as_deref().unwrap_or(&self.path)
+    }
 }
 
 impl Plan {
@@ -93,14 +109,110 @@ pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String, Option<String>)>) -> P
         };
         plans.push(FilePlan {
             path,
+            new_path: None,
             package,
             outcome,
             warnings,
         });
     }
+    finish(config, plans, superseded_by, BTreeMap::new())
+}
 
+/// The plan for an adr-tools project named `name` whose ADRs are in `dir`: `files` are every
+/// `*.md` of that folder as (path, content). The ADRs are renamed from `NNNN-slug.md` to
+/// `YYYYMMDD-slug.md`.
+pub fn plan_adr_tools(name: &str, dir: &str, files: Vec<(PathBuf, String)>) -> Plan {
+    let mut config = Config::new(name);
+    config.adr.dirs = Some(vec![dir.to_string()]);
+
+    let mut plans = Vec::new();
+    // (index in plans, the ADR links of its `## Status`)
+    let mut links: Vec<(usize, Vec<(Relation, String)>)> = Vec::new();
+    for (path, src) in files {
+        let mut warnings = Vec::new();
+        let outcome = match convert_adr_tools(&path, &src, &mut warnings) {
+            Ok((adr, adr_links)) => {
+                links.push((plans.len(), adr_links));
+                let content = adr.to_markdown();
+                Outcome::Migrated {
+                    adr: Box::new(adr),
+                    content,
+                }
+            }
+            Err(outcome) => outcome,
+        };
+        plans.push(FilePlan {
+            path,
+            new_path: None,
+            package: None,
+            outcome,
+            warnings,
+        });
+    }
+
+    // New names: `YYYYMMDD-slug`, with `-2`, `-3` on a clash. No new name may be the name of
+    // another file of the folder, old or new.
+    let mut taken: HashSet<String> = plans.iter().map(|f| file_id(&f.path)).collect();
+    let mut renames = BTreeMap::new();
+    for file in &mut plans {
+        let Outcome::Migrated { adr, .. } = &mut file.outcome else {
+            continue;
+        };
+        let old = file_id(&file.path);
+        let slug = split_number(&old).map_or(old.as_str(), |(_, slug)| slug);
+        let base = format!("{}-{slug}", adr.date.format("%Y%m%d"));
+        if base == old {
+            continue;
+        }
+        let Some(new) = candidates(&base).find(|c| !taken.contains(c)) else {
+            continue;
+        };
+        taken.insert(new.clone());
+        let new_path = file.path.with_file_name(format!("{new}.md"));
+        adr.id = new.clone();
+        adr.path = new_path.clone();
+        file.new_path = Some(new_path);
+        renames.insert(old, new);
+    }
+
+    let mut superseded_by: Vec<(usize, String)> = Vec::new();
+    for (i, adr_links) in links {
+        for (relation, target) in adr_links {
+            match relation {
+                Relation::SupersededBy => superseded_by.push((i, target)),
+                Relation::Supersedes => {
+                    match plans.iter().position(|f| file_id(&f.path) == target) {
+                        Some(old) => superseded_by.push((old, file_id(&plans[i].path))),
+                        None => plans[i].warnings.push(format!(
+                            "supersedes {target}, but {target} not found: add it to `supersedes` by hand"
+                        )),
+                    }
+                }
+            }
+        }
+    }
+    finish(config, plans, superseded_by, renames)
+}
+
+/// The common end of a plan: every superseded ADR goes into the `supersedes` list of the ADR
+/// that supersedes it (`superseded_by`: index of the old ADR in `plans`, old file stem of the new
+/// one) and becomes `superseded`; then the migrated ADRs are validated.
+fn finish(
+    config: Config,
+    mut plans: Vec<FilePlan>,
+    superseded_by: Vec<(usize, String)>,
+    renames: BTreeMap<String, String>,
+) -> Plan {
     for (old, target) in superseded_by {
-        let old_id = file_id(&plans[old].path);
+        if let Outcome::Migrated { adr, content } = &mut plans[old].outcome {
+            if adr.status != Status::Superseded {
+                match frontmatter::set_status(content, Status::Superseded) {
+                    Ok(updated) => *content = updated,
+                    Err(err) => plans[old].warnings.push(format!("{err:#}")),
+                }
+            }
+        }
+        let old_id = file_id(plans[old].target());
         let old_key = AdrKey {
             package: plans[old].package.clone(),
             stem: old_id.clone(),
@@ -136,8 +248,9 @@ pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String, Option<String>)>) -> P
     let mut diagnostics = Vec::new();
     let mut adrs = Vec::new();
     for file in &mut plans {
+        let target = file.target().to_path_buf();
         if let Outcome::Migrated { adr, content } = &mut file.outcome {
-            match Adr::parse(&file.path, content) {
+            match Adr::parse(&target, content) {
                 Ok(mut parsed) => {
                     parsed.package = file.package.clone();
                     **adr = parsed.clone();
@@ -151,8 +264,77 @@ pub fn plan(l4b: &L4bConfig, files: Vec<(PathBuf, String, Option<String>)>) -> P
     Plan {
         config,
         files: plans,
+        renames,
         diagnostics,
     }
+}
+
+/// One adr-tools ADR as an [`Adr`] (still with its old id and path), plus the `Supersedes` /
+/// `Superseded by` links of its `## Status` section.
+fn convert_adr_tools(
+    path: &Path,
+    src: &str,
+    warnings: &mut Vec<String>,
+) -> Result<(Adr, Vec<(Relation, String)>), Outcome> {
+    let id = file_id(path);
+    if split_number(&id).is_none() {
+        return Err(Outcome::Ignored(
+            "not a numbered adr-tools ADR (NNNN-title.md)".into(),
+        ));
+    }
+    if split_frontmatter(src).is_some() {
+        return Err(Outcome::Skipped(
+            "already has a YAML frontmatter (migrated before?)".into(),
+        ));
+    }
+    let parsed = parse_adr_tools_adr(src);
+
+    let mut problems = Vec::new();
+    let title = parsed.title.clone().filter(|t| !t.is_empty());
+    if title.is_none() {
+        problems.push("no `# N. Title` heading at the top".to_string());
+    }
+    let date = parsed.date();
+    match parsed.date.as_deref() {
+        None => problems.push("no `Date:` line".to_string()),
+        Some(d) if date.is_none() => {
+            problems.push(format!("invalid date `{d}` (expected YYYY-MM-DD)"))
+        }
+        Some(_) => {}
+    }
+    let (Some(title), Some(date)) = (title, date) else {
+        return Err(Outcome::Skipped(problems.join("; ")));
+    };
+
+    let superseded = parsed
+        .links
+        .iter()
+        .any(|(r, _)| *r == Relation::SupersededBy);
+    let status = match parsed.status_text() {
+        _ if superseded => Status::Superseded,
+        None => {
+            warnings.push("no status in `## Status`, set to draft".into());
+            Status::Draft
+        }
+        Some(text) => adr_tools::parse_status(text).unwrap_or_else(|| {
+            warnings.push(format!("unknown status `{text}`, set to draft"));
+            Status::Draft
+        }),
+    };
+
+    let adr = Adr {
+        id,
+        package: None,
+        path: path.to_path_buf(),
+        title,
+        status,
+        date,
+        tags: Vec::new(),
+        deciders: Vec::new(),
+        supersedes: Vec::new(),
+        body: parsed.body_rest,
+    };
+    Ok((adr, parsed.links))
 }
 
 /// One log4brains ADR as an [`Adr`], plus the id of the ADR that supersedes it.
@@ -419,5 +601,177 @@ mod tests {
         assert!(matches!(plan.files[0].outcome, Outcome::Ignored(_)));
         assert!(matches!(plan.files[1].outcome, Outcome::Ignored(_)));
         assert!(matches!(plan.files[2].outcome, Outcome::Skipped(_)));
+    }
+
+    fn at(name: &str, src: &str) -> (PathBuf, String) {
+        (PathBuf::from(format!("doc/adr/{name}")), src.to_string())
+    }
+
+    fn adr_at(n: u32, title: &str, date: &str, status: &str) -> String {
+        format!("# {n}. {title}\n\nDate: {date}\n\n## Status\n\n{status}\n\n## Context\n\nWhy {title}.\n")
+    }
+
+    fn migrated<'a>(plan: &'a Plan, name: &str) -> &'a Adr {
+        match &outcome(plan, name).outcome {
+            Outcome::Migrated { adr, .. } => adr,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn adr_tools_adrs_are_renamed_by_date() {
+        let plan = plan_adr_tools(
+            "demo",
+            "doc/adr",
+            vec![at(
+                "0001-use-a.md",
+                &adr_at(1, "Use A", "2016-02-12", "Accepted"),
+            )],
+        );
+        assert_eq!(plan.config.adr.dirs, Some(vec!["doc/adr".to_string()]));
+        let file = &plan.files[0];
+        assert_eq!(
+            file.new_path.as_deref(),
+            Some(Path::new("doc/adr/20160212-use-a.md"))
+        );
+        assert_eq!(plan.renames["0001-use-a"], "20160212-use-a");
+        let (_, content) = plan.migrated().next().unwrap();
+        assert_eq!(
+            content,
+            "---\ntitle: Use A\nstatus: accepted\ndate: 2016-02-12\ntags: []\ndeciders: []\nsupersedes: []\n---\n\n## Context\n\nWhy Use A.\n"
+        );
+        assert_eq!(migrated(&plan, "0001-use-a.md").id, "20160212-use-a");
+        assert!(plan.diagnostics.is_empty(), "{:?}", plan.diagnostics);
+    }
+
+    #[test]
+    fn adr_tools_name_clashes_get_a_number() {
+        let plan = plan_adr_tools(
+            "demo",
+            "doc/adr",
+            vec![
+                at(
+                    "0001-use-a.md",
+                    &adr_at(1, "Use A", "2016-02-12", "Accepted"),
+                ),
+                at(
+                    "0002-use-a.md",
+                    &adr_at(2, "Use A", "2016-02-12", "Rejected"),
+                ),
+                // A file that is not migrated keeps its name, and nothing may take it.
+                at("20160301-use-b.md", "---\ntitle: B\n---\n"),
+                at(
+                    "0003-use-b.md",
+                    &adr_at(3, "Use B", "2016-03-01", "Accepted"),
+                ),
+            ],
+        );
+        let new = |name: &str| outcome(&plan, name).new_path.clone().unwrap();
+        assert_eq!(new("0001-use-a.md"), Path::new("doc/adr/20160212-use-a.md"));
+        assert_eq!(
+            new("0002-use-a.md"),
+            Path::new("doc/adr/20160212-use-a-2.md")
+        );
+        assert_eq!(
+            new("0003-use-b.md"),
+            Path::new("doc/adr/20160301-use-b-2.md")
+        );
+        assert!(outcome(&plan, "20160301-use-b.md").new_path.is_none());
+    }
+
+    #[test]
+    fn adr_tools_supersede_links_use_the_new_ids() {
+        let plan = plan_adr_tools(
+            "demo",
+            "doc/adr",
+            vec![
+                at(
+                    "0001-a.md",
+                    &adr_at(1, "A", "2016-01-01", "Superseded by [3. C](0003-c.md)"),
+                ),
+                at("0002-b.md", &adr_at(2, "B", "2016-01-02", "Accepted")),
+                at(
+                    "0003-c.md",
+                    &adr_at(
+                        3,
+                        "C",
+                        "2016-01-03",
+                        "Accepted\n\nSupersedes [1. A](0001-a.md)",
+                    ),
+                ),
+                // Only the new ADR says so: the old one still becomes superseded.
+                at(
+                    "0004-d.md",
+                    &adr_at(
+                        4,
+                        "D",
+                        "2016-01-04",
+                        "Accepted\n\nSupersedes [2. B](0002-b.md)\n\nSupersedes [9. X](0009-x.md)",
+                    ),
+                ),
+            ],
+        );
+        assert_eq!(migrated(&plan, "0001-a.md").status, Status::Superseded);
+        assert_eq!(migrated(&plan, "0003-c.md").supersedes, ["20160101-a"]);
+        assert_eq!(migrated(&plan, "0002-b.md").status, Status::Superseded);
+        assert_eq!(migrated(&plan, "0004-d.md").supersedes, ["20160102-b"]);
+        assert_eq!(
+            outcome(&plan, "0004-d.md").warnings,
+            ["supersedes 0009-x, but 0009-x not found: add it to `supersedes` by hand"]
+        );
+        assert!(plan.diagnostics.is_empty(), "{:?}", plan.diagnostics);
+    }
+
+    #[test]
+    fn adr_tools_statuses() {
+        let plan = plan_adr_tools(
+            "demo",
+            "doc/adr",
+            vec![
+                at("0001-a.md", &adr_at(1, "A", "2016-01-01", "Proposed")),
+                at("0002-b.md", &adr_at(2, "B", "2016-01-02", "In discussion")),
+                at(
+                    "0003-c.md",
+                    "# 3. C\n\nDate: 2016-01-03\n\n## Context\n\nX\n",
+                ),
+            ],
+        );
+        assert_eq!(migrated(&plan, "0001-a.md").status, Status::Proposed);
+        assert_eq!(migrated(&plan, "0002-b.md").status, Status::Draft);
+        assert_eq!(
+            outcome(&plan, "0002-b.md").warnings,
+            ["unknown status `In discussion`, set to draft"]
+        );
+        assert_eq!(migrated(&plan, "0003-c.md").status, Status::Draft);
+        assert_eq!(
+            outcome(&plan, "0003-c.md").warnings,
+            ["no status in `## Status`, set to draft"]
+        );
+    }
+
+    #[test]
+    fn adr_tools_without_a_date_or_number_are_left_alone() {
+        let plan = plan_adr_tools(
+            "demo",
+            "doc/adr",
+            vec![
+                at("0001-a.md", "# 1. A\n\n## Status\n\nAccepted\n"),
+                at("0002-b.md", &adr_at(2, "B", "12/02/2016", "Accepted")),
+                at("README.md", "# ADRs\n"),
+            ],
+        );
+        match &plan.files[0].outcome {
+            Outcome::Skipped(reason) => assert_eq!(reason, "no `Date:` line"),
+            other => panic!("{other:?}"),
+        }
+        match &plan.files[1].outcome {
+            Outcome::Skipped(reason) => {
+                assert_eq!(reason, "invalid date `12/02/2016` (expected YYYY-MM-DD)")
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(plan.files[2].outcome, Outcome::Ignored(_)));
+        assert!(plan.files.iter().all(|f| f.new_path.is_none()));
+        assert!(plan.renames.is_empty());
     }
 }

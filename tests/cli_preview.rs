@@ -196,8 +196,12 @@ fn preview_starts_with_an_invalid_adr_and_shows_the_problem() {
     let valid = fs::read_to_string(&path).unwrap();
     fs::write(&path, valid.replace("status: accepted", "status: foo")).unwrap();
     let file = path.file_name().unwrap().to_str().unwrap().to_string();
+    let line = 1 + valid
+        .lines()
+        .position(|l| l.starts_with("status:"))
+        .unwrap();
     let message = format!(
-        "{file}: unknown status &quot;foo&quot; (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)"
+        "{file}:{line}: unknown status &quot;foo&quot; (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)"
     );
 
     let preview = start_preview(tmp.path(), 0);
@@ -214,7 +218,7 @@ fn preview_starts_with_an_invalid_adr_and_shows_the_problem() {
             .stderr
             .lock()
             .unwrap()
-            .contains(&format!("docs/adr/{file}: unknown status \"foo\""))
+            .contains(&format!("docs/adr/{file}:{line}: unknown status \"foo\""))
     });
 
     // Fixing the ADR removes the banner and brings the ADR back.

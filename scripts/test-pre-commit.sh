@@ -1,6 +1,6 @@
 #!/bin/sh
 # End-to-end test of a hook from .pre-commit-hooks.yaml with `pre-commit try-repo`, on throwaway
-# git repositories made from tests/fixtures/action/{invalid,valid}.
+# git repositories made from tests/fixtures/pre-commit/{invalid,valid}.
 #
 #   scripts/test-pre-commit.sh [hook-id]   # default: adrmap-check
 #
@@ -20,7 +20,7 @@ fail() {
 
 # A git repository in $work/$1 with the fixture $1, everything staged.
 fixture_repo() {
-  cp -R "$repo/tests/fixtures/action/$1" "$work/$1"
+  cp -R "$repo/tests/fixtures/pre-commit/$1" "$work/$1"
   git -C "$work/$1" init -q
   git -C "$work/$1" add -A
 }

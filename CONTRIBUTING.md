@@ -67,13 +67,14 @@ The install scripts are tested against a fake local release: `scripts/test-insta
 (also linted with `shellcheck`) and `scripts/test-install.ps1 <binary.exe>`.
 
 The [pre-commit](https://pre-commit.com) hooks of `.pre-commit-hooks.yaml` are tested with
-`pre-commit try-repo` on the fixtures in `tests/fixtures/action/`: `scripts/test-pre-commit.sh`
+`pre-commit try-repo` on the fixtures in `tests/fixtures/pre-commit/`: `scripts/test-pre-commit.sh`
 (`adrmap-check`, builds adrmap from the checkout) and `scripts/test-pre-commit.sh
 adrmap-check-system` (needs `adrmap` on `PATH`). Both need `pip install pre-commit`.
 
 ## Release
 
-Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
+Releases are built by `.github/workflows/release.yml` when a `vX.Y.Z` (or `vX.Y.Z-pre`) tag is
+pushed.
 
 1. Set `version` in `Cargo.toml` (e.g. `0.1.0`, or `0.1.0-rc.1` for a release candidate), run
    `cargo build` so `Cargo.lock` follows, and merge that to `main`.
@@ -97,6 +98,15 @@ Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
    npm automation token allowed to publish `adrmap` and the `@adrmap` scope); without it the job
    stages the packages and skips publishing. After publishing, `npx adrmap@<version>` is
    smoke-tested on the same OSes.
+6. Finally, for a stable release (no `-` suffix), it moves the major tag of the GitHub Action
+   (`v0` for 0.x, `v1` from 1.0) to the released commit, so `uses: adrmap/adrmap@v0` gets the new
+   release. Never move that tag by hand; pushing it does not start a release.
+
+The GitHub Action itself is `action.yml` (a composite action: installs adrmap with `install.sh` /
+`install.ps1`, registers the problem matcher `.github/adrmap-matcher.json`, runs `adrmap check`).
+`.github/workflows/action-e2e.yml` runs it with `uses: ./` on `tests/fixtures/action/` on Linux,
+macOS and Windows, installing from a fake release built from the same commit;
+`tests/action_matcher.rs` tests the matcher's regex against `adrmap check` output.
 
 The npm wrapper lives in `npm/`: `npm/adrmap` is the main package (`bin/adrmap.js` finds the
 platform package's binary and runs it), `npm/platforms/<platform>` the platform packages (`os` /

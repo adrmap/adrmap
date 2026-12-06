@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::adr::{Adr, AdrKey};
-use crate::markdown;
+use crate::{frontmatter, markdown};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -95,17 +95,24 @@ pub fn validate(adrs: &[Adr]) -> Vec<Diagnostic> {
             ));
         }
         let targets = adr.supersedes_keys(|k| keys.contains(k));
-        for (target, written) in targets.iter().zip(&adr.supersedes) {
+        // The line of each `supersedes` item, read from the file only when one is wrong.
+        let mut item_lines: Option<Option<Vec<usize>>> = None;
+        for (i, (target, written)) in targets.iter().zip(&adr.supersedes).enumerate() {
             if keys.contains(target) {
                 continue;
             }
+            let lines = item_lines.get_or_insert_with(|| {
+                let src = std::fs::read_to_string(&adr.path).ok()?;
+                frontmatter::list_item_lines(&src, "supersedes", adr.supersedes.len())
+            });
+            let line = lines.as_ref().map(|lines| lines[i]);
             let message = match target.package.as_deref() {
                 Some(package) if !packages.contains(package) => {
                     format!("supersedes unknown ADR {written} (there is no package `{package}`)")
                 }
                 _ => format!("supersedes unknown ADR {written}"),
             };
-            out.push(Diagnostic::error(&adr.path, None, message));
+            out.push(Diagnostic::error(&adr.path, line, message));
         }
         out.extend(missing_links(adr));
     }
@@ -272,6 +279,39 @@ mod tests {
             [
                 "docs/adr/20260101-a.md:11: warning: image not found: ./img/nincs.png",
                 "docs/adr/20260101-a.md:12: warning: link target not found: files/x.pdf#page=2",
+            ]
+        );
+    }
+
+    #[test]
+    fn unknown_supersedes_target_has_the_line_of_its_item() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = "---\ntitle: T\nstatus: accepted\ndate: 2026-01-01\n---\n";
+        let block = "---\r\ntitle: T\r\nstatus: accepted\r\ndate: 2026-02-01\r\n\
+                     supersedes:\r\n  - a\r\n  # removed\r\n  - nincs\r\n---\r\n";
+        let flow =
+            "---\ntitle: T\nstatus: accepted\n\ndate: 2026-03-01\nsupersedes: [a, nincs]\n---\n";
+        let multiline =
+            "---\ntitle: T\nstatus: accepted\ndate: 2026-03-01\nsupersedes: [a,\n  nincs]\n---\n";
+        let adrs: Vec<Adr> = [("a", old), ("b", block), ("c", flow), ("d", multiline)]
+            .iter()
+            .map(|(id, src)| {
+                let path = tmp.path().join(format!("{id}.md"));
+                std::fs::write(&path, src).unwrap();
+                Adr::parse(&path, src).unwrap()
+            })
+            .collect();
+        let lines: Vec<_> = validate(&adrs)
+            .into_iter()
+            .filter(|d| d.is_error())
+            .map(|d| (d.path.file_name().unwrap().to_owned(), d.line))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                ("b.md".into(), Some(8)),
+                ("c.md".into(), Some(6)),
+                ("d.md".into(), None),
             ]
         );
     }

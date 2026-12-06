@@ -658,8 +658,8 @@ mod tests {
         assert!(loaded.diagnostics[0].is_error());
         let lines: Vec<String> = loaded.diagnostics.iter().map(|d| d.to_string()).collect();
         assert_eq!(lines.len(), 3, "{lines:#?}");
-        assert!(lines[0].starts_with("docs/adr/20260102-no-frontmatter.md: missing frontmatter"));
-        assert!(lines[1].starts_with("docs/adr/20260103-bad-status.md: unknown status \"foo\""));
+        assert!(lines[0].starts_with("docs/adr/20260102-no-frontmatter.md:1: missing frontmatter"));
+        assert!(lines[1].starts_with("docs/adr/20260103-bad-status.md:3: unknown status \"foo\""));
         assert!(lines[2].starts_with("docs/adr/odd-name.md: warning: file name"));
     }
 
