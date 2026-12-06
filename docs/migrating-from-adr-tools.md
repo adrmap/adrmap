@@ -50,7 +50,10 @@ Supersedes [2. Keep sessions ...](0002-...)
 ```
 
 - **Title**: the first `# N. Title` heading, without the number.
-- **Date**: the `Date: YYYY-MM-DD` line.
+- **Date**: the `Date: YYYY-MM-DD` line. Without one (or with a date in another format), the date
+  the file was first committed (`git log --diff-filter=A --follow`), with the warning
+  "date taken from git history"; if the file is not committed or there is no git, the day of the
+  migration, with the warning "date missing, using today". Check these dates.
 - **Status**: the first word of the first line of the `## Status` section, in any case:
   `accepted`, `proposed`, `rejected`, `deprecated`, `superseded` or `draft`. Anything else
   (e.g. `In discussion`) becomes `draft`, with a warning. No status at all is `draft` too.
@@ -58,9 +61,29 @@ Supersedes [2. Keep sessions ...](0002-...)
   it links to gets it in its `supersedes` list. `Supersedes [2. ...](0002-....md)` does the same
   from the other side. Either line is enough; adr-tools writes both. The site then shows
   "Superseded by" on the old ADR and "Supersedes" on the new one.
-- **File name**: `NNNN-slug.md` becomes `YYYYMMDD-slug.md`, from the `Date:` line; the slug is
-  kept. If two ADRs end up with the same name, the later one gets `-2`, `-3`, ... The
-  `supersedes` lists use the new names.
+- **File name**: `NNNN-slug.md` becomes `YYYYMMDD-slug.md`, from the date; the slug is kept. If
+  two ADRs end up with the same name, the later one gets `-2`, `-3`, ... The `supersedes` lists
+  use the new names.
+- **Links between ADRs** in the body follow the new names: `[ADR 1](0001-record-architecture-decisions.md)`
+  becomes `[ADR 1](20160212-record-architecture-decisions.md)`. This covers inline links, images
+  and reference definitions (`[1]: 0001-....md`); a `./` in front and an anchor (`#context`) are
+  kept. Only the link target changes, the rest of the text stays byte for byte. External links
+  (`https://.../0001-....md`), absolute links and links to other files (`../README.md`) are left
+  alone. On the site, a link to another ADR goes to its page.
+- **Other relations**: `Amends`, `Amended by`, `Clarifies`, `Clarified by` and every other
+  `adr link` line of the `## Status` section have no adrmap field. They stay in the body as text,
+  each in its own paragraph where the `## Status` section was, with the link rewritten:
+
+  ```markdown
+  ---
+  title: Help scripts
+  ...
+  ---
+
+  Amends [5. Help comments](20160213-help-comments.md)
+
+  ## Context
+  ```
 
 Files whose name does not start with a number (e.g. a `README.md`) are not ADRs: they are left
 alone.
@@ -68,10 +91,17 @@ alone.
 ## The report
 
 For every ADR the report shows the old and the new name, the extracted `title`, `status` and
-`date`, and its warnings. With `--dry-run` it also prints the `adrmap.toml` to be created. Then it
+`date`, how many of its links are rewritten to the new names, and its warnings. With `--dry-run` it also prints the `adrmap.toml` to be created. Then it
 validates the migrated ADRs (the same checks as `adrmap check`) and ends with a summary:
 
 ```
+doc/adr/0003-send-reminder-emails.md → doc/adr/20160304-send-reminder-emails.md
+  title:      Send reminder emails
+  status:     proposed
+  date:       2016-03-04
+  tags:       -
+  deciders:   -
+  links:      3 rewritten to the new names
 doc/adr/0004-split-the-admin-ui.md → doc/adr/20160310-split-the-admin-ui.md
   title:      Split the admin UI
   status:     draft
@@ -79,16 +109,15 @@ doc/adr/0004-split-the-admin-ui.md → doc/adr/20160310-split-the-admin-ui.md
   tags:       -
   deciders:   -
   warning: unknown status `In discussion`, set to draft
+doc/adr/0006-send-reminders-in-a-batch.md → doc/adr/20160502-send-reminders-in-a-batch.md
+  ...
+  warning: no `Date:` line: date taken from git history (2016-05-02)
 ...
-Fix by hand:
-  doc/adr/0006-use-redis-for-caching.md: no `Date:` line
-
-Summary: 5 migrated, 1 skipped, 1 with warnings, 0 ignored, 5 renamed
+Summary: 6 migrated, 0 skipped, 2 with warnings, 0 ignored, 6 renamed, 5 links rewritten
 ```
 
 **Skipped** files are not changed and keep their name. adrmap skips an ADR when:
 
-- it has no `Date:` line, or the date is not `YYYY-MM-DD`,
 - it has no `# N. Title` heading at the top,
 - it already has a YAML frontmatter.
 
@@ -102,15 +131,33 @@ If `adrmap.toml` already exists, `adrmap migrate` stops ("already migrated?") an
 `--force` migrates anyway and overwrites `adrmap.toml`; ADRs that already have a frontmatter are
 skipped.
 
+## Example: adr-tools itself
+
+The ADRs of adr-tools (`doc/adr` of [npryce/adr-tools](https://github.com/npryce/adr-tools)) migrate
+cleanly; CI checks this on every change of adrmap:
+
+```sh
+git clone https://github.com/npryce/adr-tools /tmp/adr-tools && cd /tmp/adr-tools
+adrmap migrate --dry-run   # 0001-... → 20160212-..., the links to rewrite; git status stays clean
+adrmap migrate && adrmap check
+grep -rn '](0[0-9]\{3\}-' doc/adr   # no match: every link uses the new names
+adrmap preview --open
+```
+
+`9. Help scripts` keeps `Amends [5. Help comments](20160213-help-comments.md)` at the top of its
+body, and `5. Help comments` keeps `Amended by [9. Help scripts](20180626-help-scripts.md)`; both
+link to the other ADR's page on the site.
+
 ## Known limitations
 
-- Markdown links between ADRs in the body (e.g. "see [3. Use Kafka](0003-use-kafka.md)") are not
-  rewritten to the new file names yet: `adrmap check` warns about them ("link target not found").
-  Fix them by hand for now.
-- Links of the `## Status` section other than `Supersedes` / `Superseded by` (`Amends`,
-  `Amended by`, `Clarifies` and other `adr link` relations) have no adrmap field: they stay in the
-  body as text, where the `## Status` section was.
-- A missing date is not taken from the git history.
+- Only links in the ADR folder itself are rewritten: `../adr/0002-x.md` or a link from a file
+  outside the ADR folder (a `README.md`) keeps the old name; `adrmap check` warns about the ones
+  in ADRs ("link target not found"). A link target written with escapes (`0002-a\_b.md`) is not
+  rewritten either.
+- Relations other than supersede (`Amends`, `Clarifies`, ...) are text in the body, not
+  metadata: the site does not show them in the ADR's header.
+- A date taken from git history is the date of the commit that added the file, which may be later
+  than the decision.
 - adr-tools itself does not understand the migrated files: use `adrmap new` and
   `adrmap supersede` from now on.
 - There is no command to undo the migration: use git.

@@ -4,7 +4,8 @@
 //! - log4brains: the ADRs get a YAML frontmatter, `.log4brains.yml` becomes `adrmap.toml` (the old
 //!   file is kept as `.log4brains.yml.bak`).
 //! - adr-tools: the ADRs get a YAML frontmatter and are renamed from `NNNN-slug.md` to
-//!   `YYYYMMDD-slug.md`; `adrmap.toml` points to their folder (`.adr-dir`, or `doc/adr`).
+//!   `YYYYMMDD-slug.md` (without a `Date:` line: the date of the first commit, or today), and the
+//!   links between them follow; `adrmap.toml` points to their folder (`.adr-dir`, or `doc/adr`).
 
 use std::path::{Path, PathBuf};
 
@@ -13,9 +14,11 @@ use clap::ValueEnum;
 
 use crate::commands::supersede::shown;
 use crate::config::CONFIG_FILE;
-use crate::migrate::adr_tools::{parse_adr_dir, split_number, ADR_DIR_FILE, DEFAULT_DIR};
+use crate::migrate::adr_tools::{
+    first_commit_date, parse_adr_dir, split_number, ADR_DIR_FILE, DEFAULT_DIR,
+};
 use crate::migrate::log4brains::{parse_l4b_config, CONFIG_FILE as L4B_CONFIG};
-use crate::migrate::{plan, plan_adr_tools, Outcome, Plan};
+use crate::migrate::{plan, plan_adr_tools, FallbackDate, Outcome, Plan};
 
 /// The tool a project is migrated from (`--from`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -49,7 +52,12 @@ pub fn run(root: &Path, dry_run: bool, force: bool, from: Option<MigrateFrom>) -
                     .with_context(|| format!("cannot read {}", path.display()))?;
                 files.push((path, src));
             }
-            plan_adr_tools(&name, dir, files)
+            let today = chrono::Local::now().date_naive();
+            plan_adr_tools(&name, dir, files, &|path| {
+                let rel = crate::repo::relative(root, path);
+                first_commit_date(root, rel)
+                    .map_or(FallbackDate::Today(today), FallbackDate::GitHistory)
+            })
         }
     };
 
@@ -198,6 +206,11 @@ fn report_files(root: &Path, plan: &Plan) {
                 if !adr.supersedes.is_empty() {
                     println!("  supersedes: {}", adr.supersedes.join(", "));
                 }
+                match file.links_rewritten {
+                    0 => {}
+                    1 => println!("  links:      1 rewritten to the new name"),
+                    n => println!("  links:      {n} rewritten to the new names"),
+                }
             }
             Outcome::Skipped(reason) => println!("{path}: skipped: {reason}"),
             Outcome::Ignored(reason) => println!("{path}: ignored: {reason}"),
@@ -254,7 +267,13 @@ fn report_summary(root: &Path, plan: &Plan) {
         0 => String::new(),
         n => format!(", {n} renamed"),
     };
+    let links: usize = plan.files.iter().map(|f| f.links_rewritten).sum();
+    let links = match links {
+        0 => String::new(),
+        1 => ", 1 link rewritten".to_string(),
+        n => format!(", {n} links rewritten"),
+    };
     println!(
-        "Summary: {migrated} migrated, {skipped} skipped, {warned} with warnings, {ignored} ignored{renamed}"
+        "Summary: {migrated} migrated, {skipped} skipped, {warned} with warnings, {ignored} ignored{renamed}{links}"
     );
 }

@@ -139,6 +139,62 @@ jobs:
       - name: adrmap-check-system (language system)
         run: PATH="$PWD/target/debug:$PATH" scripts/test-pre-commit.sh adrmap-check-system
 
+  # PRD #42 success criterion 1: the ADRs of adr-tools itself migrate, check clean and keep their
+  # links. adr-tools is GPL-3.0: it is cloned here at run time only, nothing of it is committed.
+  adr-tools-repo:
+    name: Migrate npryce/adr-tools
+    runs-on: ubuntu-latest
+    env:
+      # npryce/adr-tools master as of 2026-12-06: the commit of 2020-03-30.
+      ADR_TOOLS_SHA: b3279baf9be2207d1a4f4bbd608fd0b591c72aee
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - run: echo "$GITHUB_WORKSPACE/target/release" >> "$GITHUB_PATH"
+      - name: Clone npryce/adr-tools at the pinned commit
+        run: |
+          git clone --quiet https://github.com/npryce/adr-tools /tmp/adr-tools
+          git -C /tmp/adr-tools checkout --quiet "$ADR_TOOLS_SHA"
+      - name: Let adr-tools supersede an ADR (10 supersedes 8)
+        working-directory: /tmp/adr-tools
+        # The pinned ADRs have no supersede link (only 9 amends 5): adr-tools writes one.
+        run: |
+          EDITOR= VISUAL= PATH="$PWD/src:$PATH" adr new -s 8 "Use RFC 3339 for timestamps"
+          git add -A
+          git -c user.name=CI -c user.email=ci@example.com -c commit.gpgsign=false commit --quiet -m "ADR 10"
+      - name: adrmap migrate --dry-run writes nothing
+        working-directory: /tmp/adr-tools
+        run: |
+          adrmap migrate --dry-run
+          test -z "$(git status --porcelain)"
+      - name: adrmap migrate, adrmap check
+        working-directory: /tmp/adr-tools
+        run: |
+          adrmap migrate
+          adrmap check | tee check.log
+          grep -q "Checked 10 ADRs: no problems" check.log
+      - name: Links and supersedes in the migrated ADRs
+        working-directory: /tmp/adr-tools
+        run: |
+          set -x
+          ls doc/adr
+          # No link to an old NNNN- name is left (`! grep` would not fail the step under `set -e`).
+          if grep -rnE '(\]\(|\]\(\./|\]: )[0-9]{4}-' doc/adr; then exit 1; fi
+          grep -l '^status: superseded$' doc/adr/*.md | grep -qx doc/adr/20170221-use-iso-8601-format-for-dates.md
+          grep -q '^supersedes: \[20170221-use-iso-8601-format-for-dates\]$' doc/adr/*-use-rfc-3339-for-timestamps.md
+          grep -qF 'Amends [5. Help comments](20160213-help-comments.md)' doc/adr/20180626-help-scripts.md
+          grep -qF 'Amended by [9. Help scripts](20180626-help-scripts.md)' doc/adr/20160213-help-comments.md
+      - name: adrmap build shows the supersede and amend links
+        working-directory: /tmp/adr-tools
+        run: |
+          adrmap build
+          grep -qE 'Superseded by <a href="\.\./[0-9]{8}-use-rfc-3339-for-timestamps/index.html"' \
+            .adrmap/out/adr/20170221-use-iso-8601-format-for-dates/index.html
+          grep -qF 'href="../20160213-help-comments/index.html"' .adrmap/out/adr/20180626-help-scripts/index.html
+          grep -qF 'href="../20180626-help-scripts/index.html"' .adrmap/out/adr/20160213-help-comments/index.html
+
   # Supply-chain gate: RustSec advisories, licences, bans and sources (deny.toml).
   cargo-deny:
     name: cargo deny
