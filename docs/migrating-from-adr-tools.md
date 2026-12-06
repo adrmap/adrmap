@@ -59,7 +59,8 @@ Supersedes [2. Keep sessions ...](0002-...)
   (e.g. `In discussion`) becomes `draft`, with a warning. No status at all is `draft` too.
 - **Supersede links**: `Superseded by [5. ...](0005-....md)` makes the ADR `superseded`, and the ADR
   it links to gets it in its `supersedes` list. `Supersedes [2. ...](0002-....md)` does the same
-  from the other side. Either line is enough; adr-tools writes both. The site then shows
+  from the other side. Either line is enough; adr-tools writes both (`adr new -s` spells them
+  `Superceded by` / `Supercedes`, which is understood too). The site then shows
   "Superseded by" on the old ADR and "Supersedes" on the new one.
 - **File name**: `NNNN-slug.md` becomes `YYYYMMDD-slug.md`, from the date; the slug is kept. If
   two ADRs end up with the same name, the later one gets `-2`, `-3`, ... The `supersedes` lists

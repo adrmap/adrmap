@@ -183,7 +183,10 @@ pub fn parse_status(line: &str) -> Option<Status> {
         .split_whitespace()
         .next()?
         .trim_matches(|c: char| !c.is_alphanumeric());
-    word.to_ascii_lowercase().parse().ok()
+    match word.to_ascii_lowercase().as_str() {
+        "superceded" => Some(Status::Superseded),
+        word => word.parse().ok(),
+    }
 }
 
 /// Rewrites the links of `body` to renamed ADRs (`renames`: old file stem → new file stem):
@@ -280,12 +283,13 @@ fn is_section_heading(line: &str) -> bool {
     (hashes == 1 || hashes == 2) && line[hashes..].starts_with([' ', '\n', '\r'])
 }
 
-/// `Supersedes [..](..)` / `Superseded by [..](..)`, case-insensitive.
+/// `Supersedes [..](..)` / `Superseded by [..](..)`, case-insensitive. `adr new -s` of adr-tools
+/// writes them as `Supercedes` / `Superceded by`: both spellings are understood.
 fn relation(line: &str) -> Option<Relation> {
     if !line.contains("](") {
         return None;
     }
-    let lower = line.to_ascii_lowercase();
+    let lower = line.to_ascii_lowercase().replace("supercede", "supersede");
     if lower.starts_with("superseded by ") {
         Some(Relation::SupersededBy)
     } else if lower.starts_with("supersedes ") {
@@ -371,6 +375,7 @@ mod tests {
             Some(Status::Deprecated)
         );
         assert_eq!(parse_status("draft"), Some(Status::Draft));
+        assert_eq!(parse_status("Superceded"), Some(Status::Superseded));
         assert_eq!(parse_status("In discussion"), None);
         assert_eq!(parse_status(""), None);
     }
@@ -385,6 +390,20 @@ mod tests {
         assert_eq!(targets, ["0002-b", "0003-c", "0004-d"]);
         assert_eq!(adr.status_text(), None);
         assert_eq!(adr.body_rest, "## Context\n\nX\n");
+    }
+
+    #[test]
+    fn supercede_spelling_of_adr_tools() {
+        let old = parse_adr_tools_adr(
+            "# 8. A\n\nDate: 2017-02-21\n\n## Status\n\nSuperceded by [10. B](0010-b.md)\n\n## Context\n\nX\n",
+        );
+        assert_eq!(old.links, [(Relation::SupersededBy, "0010-b".to_string())]);
+        assert_eq!(old.body_rest, "## Context\n\nX\n");
+        let new = parse_adr_tools_adr(
+            "# 10. B\n\nDate: 2026-12-06\n\n## Status\n\nAccepted\n\nSupercedes [8. A](0008-a.md)\n\n## Context\n\nX\n",
+        );
+        assert_eq!(new.links, [(Relation::Supersedes, "0008-a".to_string())]);
+        assert_eq!(new.status_text(), Some("Accepted"));
     }
 
     #[test]
