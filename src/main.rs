@@ -47,6 +47,8 @@ enum Command {
         #[arg(long, value_name = "DIR")]
         out: Option<PathBuf>,
     },
+    /// Check the ADRs and adrmap.toml like build does, without writing the site
+    Check,
     /// Serve the website locally and reload it when the ADRs change
     Preview {
         /// Port to listen on (0 picks a free one)
@@ -91,6 +93,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Init { template } => commands::init::run(root, template),
         Command::Build { out } => commands::build::run(root, out),
+        Command::Check => commands::check::run(root),
         Command::Preview { port, open } => commands::preview::run(root, port, open),
         Command::New(args) => commands::new::run(root, args),
         Command::Templates => commands::templates::run(root),

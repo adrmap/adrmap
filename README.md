@@ -10,7 +10,7 @@ binary written in Rust, with every web asset embedded, and an actively maintaine
 the decision log of Quaybridge, a fictional payments company, 24 ADRs over 18 months in a monorepo
 ([`demo/`](demo)).
 
-> **Status:** early development. `init`, `new`, `status`, `supersede`, `preview`, `build`,
+> **Status:** early development. `init`, `new`, `status`, `supersede`, `preview`, `check`, `build`,
 > `migrate`, validation and search work.
 
 ## Installation
@@ -43,6 +43,7 @@ adrmap init                                  # adrmap.toml, docs/adr/ and a firs
 adrmap new "Use Postgres" --tags db          # docs/adr/20261201-use-postgres.md
 adrmap status use-postgres accepted          # change its status
 adrmap preview --open                        # live preview on http://localhost:4004
+adrmap check                                 # validate the ADRs (exit 1 on errors), e.g. in CI
 adrmap build                                 # the static site in .adrmap/out/
 ```
 
@@ -73,7 +74,7 @@ mobile): [docs/themes](docs/themes/README.md).
 ## Documentation
 
 - [Installation](docs/installation.md): install script, npm, manual download, from source
-- [Command line](docs/cli.md): `init`, `new`, `templates`, `status`, `supersede`, `preview`, `build`, `migrate`
+- [Command line](docs/cli.md): `init`, `new`, `templates`, `status`, `supersede`, `preview`, `check`, `build`, `migrate`
 - [ADR format](docs/adr-format.md): frontmatter, statuses, file names, templates, Markdown extras
 - [The website](docs/website.md): themes, dark mode, search, filters
 - [Monorepos](docs/monorepo.md): several ADR directories and packages on one site

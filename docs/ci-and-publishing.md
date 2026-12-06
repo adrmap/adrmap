@@ -2,7 +2,8 @@
 
 ## Validation
 
-Every ADR is checked on each `build` and `preview`. These are **errors**:
+Every ADR is checked on each `check`, `build` and `preview`, together with `adrmap.toml` (e.g. a
+`logo` file that does not exist). These are **errors**:
 
 - missing frontmatter (the file must start with `---` and the frontmatter must end with `---`)
 - YAML syntax error (reported with its line number)
@@ -28,9 +29,10 @@ docs/adr/20261201-use-postgres.md:24: warning: image not found: ./img/nincs.png
 
 ## In CI
 
-`adrmap build` lists every problem in one run and exits with code **1** if there is any error,
-without writing the site; warnings alone do not fail it (exit code 0). So a build step is enough to
-keep broken ADRs out of the main branch, e.g. in GitHub Actions:
+`adrmap check` runs the same checks as `build` without rendering or writing anything. It lists every
+problem in one run and exits with code **1** if there is any error; warnings alone do not fail it
+(exit code 0). So a check step is enough to keep broken ADRs out of the main branch, e.g. in GitHub
+Actions:
 
 ```yaml
 name: ADRs
@@ -41,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: curl -fsSL https://raw.githubusercontent.com/adrmap/adrmap/main/install.sh | sh
-      - run: ~/.local/bin/adrmap build   # fails the job on invalid ADRs
+      - run: ~/.local/bin/adrmap check   # fails the job on invalid ADRs
 ```
 
 ## Publishing on GitHub Pages
