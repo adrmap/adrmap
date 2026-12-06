@@ -82,14 +82,14 @@ fn unknown_status_fails() {
     add(
         tmp.path(),
         "20200101-x.md",
-        &VALID.replace("status: accepted", "status: foo"),
+        "---\ntitle: X\ndate: 2020-01-01\nstatus: foo\n---\n",
     );
     let (code, stdout, stderr) = run(tmp.path(), "check");
     assert_eq!(code, Some(1), "stderr: {stderr}");
     assert!(stdout.is_empty(), "nothing on stdout: {stdout}");
     assert!(
         stderr.contains(
-            "docs/adr/20200101-x.md: unknown status \"foo\" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)"
+            "docs/adr/20200101-x.md:4: unknown status \"foo\" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)"
         ),
         "{stderr}"
     );

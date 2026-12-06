@@ -46,14 +46,15 @@ fn build_fails_with(dir: &Path, expected: &str) -> String {
 #[test]
 fn unknown_status() {
     let tmp = project();
+    // Line 4 of the file is `status: foo`.
     add(
         tmp.path(),
         "20200101-x.md",
-        &VALID.replace("status: accepted", "status: foo"),
+        "---\ntitle: X\ndate: 2020-01-01\nstatus: foo\n---\n",
     );
     build_fails_with(
         tmp.path(),
-        "docs/adr/20200101-x.md: unknown status \"foo\" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)",
+        "docs/adr/20200101-x.md:4: unknown status \"foo\" (expected one of: draft, proposed, accepted, rejected, deprecated, superseded)",
     );
 }
 
@@ -61,7 +62,7 @@ fn unknown_status() {
 fn missing_frontmatter() {
     let tmp = project();
     add(tmp.path(), "20200101-x.md", "# Just a heading\n");
-    build_fails_with(tmp.path(), "docs/adr/20200101-x.md: missing frontmatter");
+    build_fails_with(tmp.path(), "docs/adr/20200101-x.md:1: missing frontmatter");
 }
 
 #[test]
@@ -85,7 +86,29 @@ fn unknown_supersedes_target() {
     );
     build_fails_with(
         tmp.path(),
-        "docs/adr/20200101-x.md: supersedes unknown ADR 20990101-nincs",
+        "docs/adr/20200101-x.md:5: supersedes unknown ADR 20990101-nincs",
+    );
+}
+
+#[test]
+fn unknown_supersedes_target_in_a_block_list() {
+    let tmp = project();
+    add(
+        tmp.path(),
+        "20190101-a.md",
+        &VALID.replace("2020-01-01", "2019-01-01"),
+    );
+    add(
+        tmp.path(),
+        "20200101-x.md",
+        &VALID.replace(
+            "---\nBody",
+            "supersedes:\n  - 20190101-a\n  - 20990101-nincs\n---\nBody",
+        ),
+    );
+    build_fails_with(
+        tmp.path(),
+        "docs/adr/20200101-x.md:7: supersedes unknown ADR 20990101-nincs",
     );
 }
 
@@ -95,10 +118,10 @@ fn missing_title_and_date() {
     add(tmp.path(), "20200101-x.md", "---\nstatus: draft\n---\n");
     let stderr = build_fails_with(
         tmp.path(),
-        "docs/adr/20200101-x.md: missing required field `title`",
+        "docs/adr/20200101-x.md:1: missing required field `title`",
     );
     assert!(
-        stderr.contains("docs/adr/20200101-x.md: missing required field `date`"),
+        stderr.contains("docs/adr/20200101-x.md:1: missing required field `date`"),
         "{stderr}"
     );
 }
@@ -113,7 +136,7 @@ fn invalid_date() {
     );
     build_fails_with(
         tmp.path(),
-        "docs/adr/20200101-x.md: invalid date \"2020-02-30\" (expected YYYY-MM-DD)",
+        "docs/adr/20200101-x.md:4: invalid date \"2020-02-30\" (expected YYYY-MM-DD)",
     );
 }
 
@@ -127,11 +150,11 @@ fn every_error_is_reported_in_one_run() {
         &VALID.replace("status: accepted", "status: foo"),
     );
     add(tmp.path(), "20200103-c.md", "---\ntitle: C\n---\n");
-    let stderr = build_fails_with(tmp.path(), "20200101-a.md: missing frontmatter");
+    let stderr = build_fails_with(tmp.path(), "20200101-a.md:1: missing frontmatter");
     for expected in [
-        "20200102-b.md: unknown status \"foo\"",
-        "20200103-c.md: missing required field `status`",
-        "20200103-c.md: missing required field `date`",
+        "20200102-b.md:3: unknown status \"foo\"",
+        "20200103-c.md:1: missing required field `status`",
+        "20200103-c.md:1: missing required field `date`",
         "error: 4 errors in the ADRs, the site was not built",
     ] {
         assert!(stderr.contains(expected), "{expected:?} in:\n{stderr}");

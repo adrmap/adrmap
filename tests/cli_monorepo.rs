@@ -175,7 +175,7 @@ fn unknown_package_or_stem_in_supersedes_is_a_validation_error() {
         .assert()
         .failure()
         .stderr(predicate::str::contains(
-            "packages/frontend/docs/adr/20261202-a.md: supersedes unknown ADR backend/20990101-nincs",
+            "packages/frontend/docs/adr/20261202-a.md:5: supersedes unknown ADR backend/20990101-nincs",
         ))
         .stderr(predicate::str::contains(
             "supersedes unknown ADR nincs/20261101-use-mysql (there is no package `nincs`)",

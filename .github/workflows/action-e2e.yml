@@ -1,0 +1,89 @@
+name: Action e2e
+
+# Runs the GitHub Action of this repository (`uses: ./`) on the fixtures in tests/fixtures/action/:
+# a valid project passes, warnings alone pass, errors fail the step. The Action installs adrmap
+# through the real install.sh / install.ps1, from a fake release built from this commit
+# (ADRMAP_RELEASE_URL), so the steps test the `check` and line numbers of the change itself.
+# On a pull request the annotations of the `invalid` step show up in the PR (Files changed /
+# the checks summary).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  e2e:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build adrmap
+        run: cargo build --locked
+      - name: Fake release (tar.gz)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p pkg "$RUNNER_TEMP/release"
+          cp target/debug/adrmap pkg/
+          for target in x86_64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do
+            tar -czf "$RUNNER_TEMP/release/adrmap-$target.tar.gz" -C pkg adrmap
+          done
+      - name: Fake release (zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg, "$env:RUNNER_TEMP/release" | Out-Null
+          Copy-Item target/debug/adrmap.exe pkg/
+          Compress-Archive -Path pkg/adrmap.exe -DestinationPath "$env:RUNNER_TEMP/release/adrmap-x86_64-pc-windows-msvc.zip"
+      - name: Checksums and release URL
+        run: |
+          release="$RUNNER_TEMP/release"
+          if [ "$RUNNER_OS" = Windows ]; then release=$(cygpath -m "$release"); fi
+          cd "$release"
+          if command -v sha256sum >/dev/null 2>&1; then sha256sum adrmap-*; else shasum -a 256 adrmap-*; fi > checksums.txt
+          cat checksums.txt
+          case "$release" in /*) url="file://$release" ;; *) url="file:///$release" ;; esac
+          echo "ADRMAP_RELEASE_URL=$url" >> "$GITHUB_ENV"
+
+      - name: Valid project
+        uses: ./
+        with:
+          working-directory: tests/fixtures/action/valid
+
+      - name: Only warnings (passes, warning annotations)
+        uses: ./
+        with:
+          working-directory: tests/fixtures/action/warnings
+
+      - name: Invalid ADRs (fails, error annotations)
+        id: invalid
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: ./tests/fixtures/action/invalid/
+
+      - name: The invalid step failed
+        env:
+          OUTCOME: ${{ steps.invalid.outcome }}
+        run: |
+          if [ "$OUTCOME" != failure ]; then
+            echo "::error::the Action passed on invalid ADRs (outcome: $OUTCOME)"
+            exit 1
+          fi
+
+      - name: adrmap is on the PATH after the Action
+        run: adrmap --version
