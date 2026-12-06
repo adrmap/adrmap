@@ -15,7 +15,7 @@ use crate::config::{Config, CONFIG_FILE};
 use crate::editor::open_in_editor;
 use crate::prompt::{self, NewInput};
 use crate::repo::{adr_dirs, package_names, same_file, Project};
-use crate::slug::slugify;
+use crate::slug::{candidates, slugify};
 use crate::templates;
 
 #[derive(Debug, Args)]
@@ -159,12 +159,7 @@ fn create(
     let content = adr.to_markdown();
 
     // Never overwrite: on a clash try `-2`, `-3`, ...
-    for n in 1.. {
-        let id = if n == 1 {
-            base.clone()
-        } else {
-            format!("{base}-{n}")
-        };
+    for id in candidates(&base) {
         let path = abs_dir.join(format!("{id}.md"));
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {

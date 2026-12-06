@@ -10,7 +10,7 @@
 | [`adrmap preview`](#adrmap-preview) | serve the website locally, reloading on changes |
 | [`adrmap check`](#adrmap-check) | validate the ADRs and `adrmap.toml` without building |
 | [`adrmap build`](#adrmap-build) | render the static website |
-| [`adrmap migrate`](#adrmap-migrate) | convert a log4brains project in place |
+| [`adrmap migrate`](#adrmap-migrate) | convert a log4brains or adr-tools project in place |
 
 `adrmap <command> --help` prints the options of each command.
 
@@ -145,8 +145,14 @@ only, so it works straight from the file system and from any sub-path (e.g. GitH
 
 ```sh
 adrmap migrate --dry-run   # only print what would change
-adrmap migrate             # convert the ADRs and .log4brains.yml in place
+adrmap migrate             # convert the project in place
 ```
 
+`adrmap migrate` finds the project in the current directory: `.log4brains.yml` is a log4brains
+project; a `.adr-dir` file, or else a `doc/adr` folder with `NNNN-*.md` files, is an adr-tools
+project. If both are there, choose with `--from log4brains` or `--from adr-tools` (it can be given
+anyway).
+
 `--force` migrates even if `adrmap.toml` already exists (it is overwritten). See
-[Migrating from log4brains](migrating-from-log4brains.md).
+[Migrating from log4brains](migrating-from-log4brains.md) and
+[Migrating from adr-tools](migrating-from-adr-tools.md).
