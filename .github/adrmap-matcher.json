@@ -1,0 +1,17 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "adrmap",
+      "severity": "error",
+      "pattern": [
+        {
+          "regexp": "^([^:]+\\.md|(?:[^:]*/)?adrmap\\.toml)(?::(\\d+))?: (?:(warning): )?(.+)$",
+          "file": 1,
+          "line": 2,
+          "severity": 3,
+          "message": 4
+        }
+      ]
+    }
+  ]
+}

@@ -19,9 +19,21 @@ pub fn slugify(title: &str) -> String {
     slug
 }
 
+/// The names to try, in order, so a new file never overwrites another: `base`, then
+/// `base-2`, `base-3`, ...
+pub fn candidates(base: &str) -> impl Iterator<Item = String> + '_ {
+    std::iter::once(base.to_string()).chain((2..).map(move |n| format!("{base}-{n}")))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::slugify;
+    use super::{candidates, slugify};
+
+    #[test]
+    fn candidates_add_a_number_on_a_clash() {
+        let names: Vec<String> = candidates("20260101-a").take(3).collect();
+        assert_eq!(names, ["20260101-a", "20260101-a-2", "20260101-a-3"]);
+    }
 
     #[test]
     fn lowercases_and_joins_words_with_dashes() {

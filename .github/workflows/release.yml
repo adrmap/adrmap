@@ -1,10 +1,12 @@
 name: Release
 
-# Pushing a `v*` tag builds adrmap for the four release targets and publishes a GitHub Release
-# with one archive per target and a checksums.txt. The tag must match the version in Cargo.toml.
+# Pushing a `vX.Y.Z` (or `vX.Y.Z-pre`) tag builds adrmap for the four release targets and publishes
+# a GitHub Release with one archive per target and a checksums.txt. The tag must match the version
+# in Cargo.toml. A stable release then moves the major tag of the GitHub Action (`v0`, `v1`, ...)
+# to it; pushing that moving tag does not match the pattern, so it never starts a release.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
 
 permissions:
   contents: read
@@ -293,3 +295,25 @@ jobs:
             echo "::error::a build with an invalid ADR exited with $code, expected 1"
             exit 1
           fi
+
+  # `uses: adrmap/adrmap@v0` follows the latest stable release: after a successful, non pre-release
+  # release the major tag (`v0` for 0.x, `v1` from 1.0) is moved to the released commit.
+  move-major-tag:
+    name: Move the major tag of the Action
+    needs: [smoke-test, publish-npm, smoke-test-npm]
+    if: >-
+      !cancelled() && !contains(github.ref_name, '-')
+      && needs.smoke-test.result == 'success'
+      && needs.publish-npm.result == 'success'
+      && contains(fromJSON('["success", "skipped"]'), needs.smoke-test-npm.result)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Move the tag
+        run: |
+          major="${GITHUB_REF_NAME%%.*}"
+          git tag -f "$major" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$major"
+          echo "$major -> $GITHUB_REF_NAME ($GITHUB_SHA)"

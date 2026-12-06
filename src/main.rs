@@ -76,7 +76,7 @@ enum Command {
         /// The newer ADR (id or unique part of it)
         new: String,
     },
-    /// Convert a log4brains project in place: frontmatter in the ADRs, adrmap.toml from .log4brains.yml
+    /// Convert a log4brains or adr-tools project in place: frontmatter in the ADRs, adrmap.toml
     Migrate {
         /// Only print what would change; write nothing
         #[arg(long)]
@@ -84,6 +84,9 @@ enum Command {
         /// Migrate even if adrmap.toml already exists (it is overwritten)
         #[arg(long)]
         force: bool,
+        /// The tool to migrate from [default: the one found: .log4brains.yml, .adr-dir or doc/adr]
+        #[arg(long, value_enum)]
+        from: Option<commands::migrate::MigrateFrom>,
     },
 }
 
@@ -99,7 +102,11 @@ fn main() -> ExitCode {
         Command::Templates => commands::templates::run(root),
         Command::Status { adr, status } => commands::status::run(root, &adr, status),
         Command::Supersede { old, new } => commands::supersede::run(root, &old, &new),
-        Command::Migrate { dry_run, force } => commands::migrate::run(root, dry_run, force),
+        Command::Migrate {
+            dry_run,
+            force,
+            from,
+        } => commands::migrate::run(root, dry_run, force, from),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

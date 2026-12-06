@@ -38,7 +38,7 @@ echo "== $hook: invalid ADR → fails with the error line"
 fixture_repo invalid
 try_hook invalid --all-files
 [ "$status" -ne 0 ] || fail "the hook passed on an invalid ADR"
-grep -q 'docs/adr/20261201-use-postgres.md.*: unknown status "foo"' "$work/invalid.log" ||
+grep -q 'docs/adr/20260101-use-postgres.md.*: unknown status "foo"' "$work/invalid.log" ||
   fail "the error line is missing"
 
 echo "== $hook: valid ADRs → passes"

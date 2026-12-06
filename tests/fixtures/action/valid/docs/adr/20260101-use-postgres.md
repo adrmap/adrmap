@@ -1,7 +1,7 @@
 ---
 title: Use Postgres
-status: foo
-date: 2026-12-01
+date: 2026-01-01
+status: accepted
 ---
 
 ## Context
@@ -10,4 +10,4 @@ We need a relational database.
 
 ## Decision
 
-We use Postgres.
+Postgres.

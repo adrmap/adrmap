@@ -49,8 +49,9 @@ adrmap build                                 # the static site in .adrmap/out/
 
 The site uses relative links only, so it works from the file system and from any sub-path, e.g.
 GitHub Pages ([example workflow](docs/ci-and-publishing.md#publishing-on-github-pages)).
-Coming from log4brains? `adrmap migrate` converts your project: see
-[Migrating from log4brains](docs/migrating-from-log4brains.md).
+Coming from log4brains or adr-tools? `adrmap migrate` converts your project: see
+[Migrating from log4brains](docs/migrating-from-log4brains.md) and
+[Migrating from adr-tools](docs/migrating-from-adr-tools.md).
 
 ## Themes
 
@@ -79,8 +80,9 @@ mobile): [docs/themes](docs/themes/README.md).
 - [The website](docs/website.md): themes, dark mode, search, filters
 - [Monorepos](docs/monorepo.md): several ADR directories and packages on one site
 - [Configuration](docs/configuration.md): the full `adrmap.toml` reference
-- [Validation, CI and publishing](docs/ci-and-publishing.md): checks, CI, pre-commit hook, GitHub Pages
+- [Validation, CI and publishing](docs/ci-and-publishing.md): checks, the GitHub Action (`uses: adrmap/adrmap@v0`) with PR annotations, pre-commit hook, GitHub Pages
 - [Migrating from log4brains](docs/migrating-from-log4brains.md)
+- [Migrating from adr-tools](docs/migrating-from-adr-tools.md)
 - [Theme screenshots](docs/themes/README.md)
 
 ## Contributing
