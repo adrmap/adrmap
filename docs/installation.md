@@ -11,7 +11,7 @@ adrmap --version
 ```
 
 The script picks the binary for your OS and CPU, verifies its SHA-256 checksum and installs it to
-`~/.local/bin`. Environment variables: `ADRMAP_VERSION=v0.4.0` installs a given release instead of
+`~/.local/bin`. Environment variables: `ADRMAP_VERSION=v0.5.0` installs a given release instead of
 the latest one, `ADRMAP_INSTALL_DIR=/usr/local/bin` installs elsewhere. Pre-releases
 (`v0.1.0-rc.1`) are only installed when named in `ADRMAP_VERSION`.
 

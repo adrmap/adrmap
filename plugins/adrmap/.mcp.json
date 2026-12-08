@@ -2,7 +2,7 @@
   "mcpServers": {
     "adrmap": {
       "command": "npx",
-      "args": ["-y", "adrmap@0.3.0", "mcp"]
+      "args": ["-y", "adrmap@0.5.0", "mcp"]
     }
   }
 }
