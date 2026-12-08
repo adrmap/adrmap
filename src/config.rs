@@ -186,6 +186,15 @@ impl Config {
     }
 }
 
+/// The project root of `start`: the nearest directory, `start` itself or one of its parents, that
+/// holds an `adrmap.toml`.
+pub fn find_root(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|dir| dir.join(CONFIG_FILE).is_file())
+        .map(Path::to_path_buf)
+}
+
 /// `#rgb` or `#rrggbb`.
 pub fn is_hex_color(color: &str) -> bool {
     color
@@ -271,6 +280,26 @@ mod tests {
         assert!(src.contains("[[adr.packages]]"), "{src}");
         assert_eq!(Config::parse(&src).unwrap(), config);
         assert!(!Config::new("x").to_toml().unwrap().contains("packages"));
+    }
+
+    #[test]
+    fn find_root_walks_upwards() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("repo");
+        let deep = root.join("docs/adr/img");
+        std::fs::create_dir_all(&deep).unwrap();
+        assert_eq!(find_root(&deep), None);
+
+        std::fs::write(root.join(CONFIG_FILE), "").unwrap();
+        assert_eq!(find_root(&deep), Some(root.clone()));
+        assert_eq!(find_root(&root), Some(root.clone()));
+        // The nearest one wins: a package with its own adrmap.toml.
+        std::fs::write(deep.join(CONFIG_FILE), "").unwrap();
+        assert_eq!(find_root(&deep), Some(deep.clone()));
+        // A directory named adrmap.toml is not a config.
+        let odd = root.join("x");
+        std::fs::create_dir_all(odd.join(CONFIG_FILE)).unwrap();
+        assert_eq!(find_root(&odd), Some(root));
     }
 
     #[test]

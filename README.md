@@ -75,12 +75,13 @@ mobile): [docs/themes](docs/themes/README.md).
 ## Documentation
 
 - [Installation](docs/installation.md): install script, npm, manual download, from source
-- [Command line](docs/cli.md): `init`, `new`, `templates`, `status`, `supersede`, `preview`, `check`, `build`, `migrate`
+- [Command line](docs/cli.md): `init`, `new`, `templates`, `status`, `supersede`, `preview`, `check`, `build`, `migrate`, `mcp`
 - [ADR format](docs/adr-format.md): frontmatter, statuses, file names, templates, Markdown extras
 - [The website](docs/website.md): themes, dark mode, search, filters
 - [Monorepos](docs/monorepo.md): several ADR directories and packages on one site
 - [Configuration](docs/configuration.md): the full `adrmap.toml` reference
 - [Validation, CI and publishing](docs/ci-and-publishing.md): checks, the GitHub Action (`uses: adrmap/adrmap@v0`) with PR annotations, pre-commit hook, GitHub Pages
+- [AI agents](docs/ai-agents.md): `adrmap mcp`, the read-only MCP server that gives coding agents (Claude Code, Codex, Copilot, Cursor) the team's ADRs
 - [Migrating from log4brains](docs/migrating-from-log4brains.md)
 - [Migrating from adr-tools](docs/migrating-from-adr-tools.md)
 - [Theme screenshots](docs/themes/README.md)
