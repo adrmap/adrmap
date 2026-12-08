@@ -4,6 +4,7 @@ mod config;
 mod editor;
 mod frontmatter;
 mod markdown;
+mod mcp;
 mod migrate;
 mod prompt;
 mod repo;
@@ -88,6 +89,13 @@ enum Command {
         #[arg(long, value_enum)]
         from: Option<commands::migrate::MigrateFrom>,
     },
+    /// Serve the ADRs to coding agents: a read-only MCP server on stdio (see docs/ai-agents.md)
+    Mcp {
+        /// The project root [default: the nearest directory with adrmap.toml, from the working
+        /// directory upwards]
+        #[arg(long, value_name = "DIR")]
+        root: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -107,6 +115,7 @@ fn main() -> ExitCode {
             force,
             from,
         } => commands::migrate::run(root, dry_run, force, from),
+        Command::Mcp { root } => commands::mcp::run(root),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

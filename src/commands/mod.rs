@@ -1,6 +1,7 @@
 pub mod build;
 pub mod check;
 pub mod init;
+pub mod mcp;
 pub mod migrate;
 pub mod new;
 pub mod preview;
