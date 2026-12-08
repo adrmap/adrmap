@@ -22,7 +22,7 @@ minijinja = { version = "3.1.0", features = ["serde", "urlencode"] }
 notify-debouncer-mini = "0.8.0"
 open = "5.4.5"
 pulldown-cmark = "0.13.6"
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_yaml_ng = "0.10.0"
 shell-words = "1.1.1"
