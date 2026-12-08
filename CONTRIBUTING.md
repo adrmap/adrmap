@@ -32,6 +32,9 @@ cargo deny check
 The demo project (`demo/`) is the decision log of Quaybridge, a fictional payments company: global
 ADRs in `demo/docs/adr` and three packages under `demo/packages/*/docs/adr`, found by discovery
 ([monorepo](docs/monorepo.md)). Keep it realistic and keep `adrmap build` free of warnings on it.
+`demo/adrmap.toml` lists these directories, so `demo/agent/` stays out of the site demo: that is a
+separate project, the workshop demo of the Claude Code plugin ([its script](demo/agent/README.md)),
+with no `CLAUDE.md` on purpose.
 
 `.github/workflows/pages.yml` deploys the demo project (`demo/`) to GitHub Pages on every push to
 `main` that touches the code, the assets, the templates or the demo: the `default` style at
@@ -77,7 +80,12 @@ Releases are built by `.github/workflows/release.yml` when a `vX.Y.Z` (or `vX.Y.
 pushed.
 
 1. Set `version` in `Cargo.toml` (e.g. `0.1.0`, or `0.1.0-rc.1` for a release candidate), run
-   `cargo build` so `Cargo.lock` follows, and merge that to `main`.
+   `cargo build` so `Cargo.lock` follows, and merge that to `main`. Set the same version in the
+   Claude Code plugin: `version` in `plugins/adrmap/.claude-plugin/plugin.json` and in the
+   `adrmap` entry of `.claude-plugin/marketplace.json`, and `adrmap@<version>` in
+   `plugins/adrmap/.mcp.json`. CI (`Claude Code plugin` job, `tests/plugin.rs`) fails when they
+   differ from `Cargo.toml`. Users get the new plugin with `/plugin update`, and it starts the
+   adrmap of that version with `npx`, so it works once step 5 has published it to npm.
 2. Tag the merged commit with the same version, prefixed with `v`, and push the tag:
 
    ```sh

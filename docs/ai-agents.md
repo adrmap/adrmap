@@ -14,6 +14,80 @@ agent (Claude Code, Codex, GitHub Copilot, Cursor, ...) can start and ask.
   `AGENTS.md` or similar files: the agent asks for them when it needs them, so they do not fill its
   context on every turn.
 
+## Claude Code plugin
+
+For Claude Code, the adrmap plugin brings both the server and a skill that tells the agent when and
+how to use it. Inside Claude Code, in your repository:
+
+```text
+/plugin marketplace add adrmap/adrmap
+/plugin install adrmap@adrmap
+```
+
+(Claude Code 2.1.275 or later also takes it in one step:
+`/plugin install adrmap --marketplace adrmap/adrmap`.) Restart Claude Code if it asks, then check
+`/mcp`: the `adrmap` server of the plugin is **connected**. No installed adrmap is needed, only
+Node.js: the plugin starts the server with `npx -y adrmap@<version> mcp`, the adrmap release of the
+same version as the plugin. The first start downloads it, which takes a few seconds.
+
+The marketplace is this repository (`.claude-plugin/marketplace.json`), the plugin is
+[`plugins/adrmap`](../plugins/adrmap): its manifest, `.mcp.json` and the skill
+`skills/adrmap/SKILL.md`. Its version follows the adrmap releases; `/plugin update adrmap@adrmap`
+gets the newest one.
+
+### What the skill does
+
+The skill is loaded when the agent is about to make an architectural decision: add a dependency or
+framework, choose how data is stored or accessed, pick a communication pattern, an API style,
+authentication, infrastructure or deployment, logging and monitoring. Then the agent
+
+1. searches the ADRs about the topic (`search_adrs`, or `list_adrs` with an adrmap that has no
+   `search_adrs` yet), accepted ones first, proposed ones when they matter;
+2. reads the relevant ones with `get_adr`;
+3. follows them, and names the ADRs it followed by id and title in its answer;
+4. when you ask for something that contradicts an accepted ADR (e.g. "add Prisma" where an ADR says
+   "no ORM"), it tells you which ADR and asks how to go on, instead of deviating silently.
+
+It does not cite `superseded` or `deprecated` ADRs as valid decisions (it follows the ADR that
+superseded them), and it treats `proposed` ADRs as not decided yet. For changes that decide nothing
+(a typo, a rename, a bug fix in the existing design) it is not loaded and the server is not asked.
+
+### What it does not do
+
+- It does not load all the ADRs up front, and it writes nothing into `CLAUDE.md`, `AGENTS.md` or any
+  other context file: the agent asks the server when a decision comes up.
+- It does not write ADRs, change their status, supersede or accept them: that is for the team.
+- The server is read-only and calls no LLM and no network.
+
+A workshop demo with a small service, a "Use plain SQL, no ORM" ADR and the prompts to show it:
+[`demo/agent`](../demo/agent/README.md).
+
+### Using the adrmap on your PATH
+
+The plugin always starts `npx -y adrmap@<version> mcp`. To use an installed `adrmap` instead (offline,
+behind a proxy, or a newer version), add your own server and switch off the plugin's one; the skill
+works with either, because it uses the tools by name:
+
+```sh
+claude mcp add --scope user adrmap -- adrmap mcp
+```
+
+Then, in `/mcp`, disable the plugin's server (`plugin:adrmap:adrmap`).
+
+### Troubleshooting
+
+- **`/mcp` shows the adrmap server as failed.** Check `node --version` (Node.js 16 or later) and
+  that `npx -y adrmap@<version> mcp` starts in a terminal (it waits for input; Ctrl+C to stop).
+  `claude --debug` shows the server's error output.
+- **Native Windows** (not WSL): if the server does not start through `npx`, add it with
+  `cmd /c` (`claude mcp add --scope user adrmap -- cmd /c npx -y adrmap mcp`), or use an installed
+  adrmap as above, and disable the plugin's server in `/mcp`.
+- **The tools answer `no adrmap.toml found`.** Claude Code was started outside the project: start
+  it in the repository (or a subdirectory of it), or run `adrmap init` first.
+- **The agent did not look at the ADRs.** Ask it directly ("check the ADRs first"), or run `/mcp`
+  to see that the server is connected. The skill is loaded by its description; if it misses a kind
+  of decision, please [open an issue](https://github.com/adrmap/adrmap/issues) with the prompt.
+
 ## The tools
 
 | Tool | Input | Returns |

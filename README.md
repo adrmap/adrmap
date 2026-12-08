@@ -53,6 +53,22 @@ Coming from log4brains or adr-tools? `adrmap migrate` converts your project: see
 [Migrating from log4brains](docs/migrating-from-log4brains.md) and
 [Migrating from adr-tools](docs/migrating-from-adr-tools.md).
 
+## Use with AI agents
+
+Coding agents should follow the decisions your team already made. `adrmap mcp` is a read-only
+[MCP](https://modelcontextprotocol.io) server that gives any MCP-capable agent the ADRs of the
+repository. For Claude Code there is a plugin: before an architectural decision (a new dependency,
+how data is stored, an API style, ...) the agent looks up the relevant ADRs and follows them, without
+copying them into `CLAUDE.md`. Inside Claude Code:
+
+```text
+/plugin marketplace add adrmap/adrmap
+/plugin install adrmap@adrmap
+```
+
+It needs Node.js (the plugin starts the server with `npx`), not an installed adrmap. Codex, Copilot,
+Cursor and the details: [AI agents](docs/ai-agents.md); a workshop demo: [`demo/agent/`](demo/agent).
+
 ## Themes
 
 `[theme] style` in `adrmap.toml` picks one of five looks; every style has the same features.
@@ -81,7 +97,7 @@ mobile): [docs/themes](docs/themes/README.md).
 - [Monorepos](docs/monorepo.md): several ADR directories and packages on one site
 - [Configuration](docs/configuration.md): the full `adrmap.toml` reference
 - [Validation, CI and publishing](docs/ci-and-publishing.md): checks, the GitHub Action (`uses: adrmap/adrmap@v0`) with PR annotations, pre-commit hook, GitHub Pages
-- [AI agents](docs/ai-agents.md): `adrmap mcp`, the read-only MCP server that gives coding agents (Claude Code, Codex, Copilot, Cursor) the team's ADRs
+- [AI agents](docs/ai-agents.md): the Claude Code plugin, and `adrmap mcp`, the read-only MCP server that gives coding agents (Claude Code, Codex, Copilot, Cursor) the team's ADRs
 - [Migrating from log4brains](docs/migrating-from-log4brains.md)
 - [Migrating from adr-tools](docs/migrating-from-adr-tools.md)
 - [Theme screenshots](docs/themes/README.md)

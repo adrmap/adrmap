@@ -95,6 +95,33 @@ jobs:
           ADRMAP_BIN: target/release/adrmap${{ runner.os == 'Windows' && '.exe' || '' }}
         run: node --test npm/adrmap/test/*.test.js
 
+  # The Claude Code plugin (plugins/adrmap) and its marketplace (.claude-plugin/marketplace.json):
+  # one version everywhere, and the manifests, the skill and .mcp.json pass Claude Code's own
+  # validator. The .mcp.json command itself is smoke-tested by tests/plugin.rs (cargo test).
+  claude-plugin:
+    name: Claude Code plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: plugin.json, marketplace.json and .mcp.json match Cargo.toml
+        run: |
+          crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          plugin=$(jq -r .version plugins/adrmap/.claude-plugin/plugin.json)
+          market=$(jq -r '.plugins[] | select(.name == "adrmap") | .version' .claude-plugin/marketplace.json)
+          npx=$(jq -r '.mcpServers.adrmap.args | map(select(startswith("adrmap@"))) | .[0]' plugins/adrmap/.mcp.json)
+          echo "Cargo.toml $crate, plugin.json $plugin, marketplace.json $market, .mcp.json $npx"
+          if [ "$plugin" != "$crate" ] || [ "$market" != "$crate" ] || [ "$npx" != "adrmap@$crate" ]; then
+            echo "::error::the plugin version must be the Cargo.toml version ($crate) in plugin.json, marketplace.json and .mcp.json (adrmap@$crate)"
+            exit 1
+          fi
+      - name: claude plugin validate --strict
+        run: |
+          npx -y @anthropic-ai/claude-code@2.1.337 plugin validate --strict .
+          npx -y @anthropic-ai/claude-code@2.1.337 plugin validate --strict plugins/adrmap
+
   install-scripts:
     name: Install scripts (${{ matrix.os }})
     strategy:
