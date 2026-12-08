@@ -1,0 +1,13 @@
+{
+  "name": "adrmap",
+  "version": "0.3.0",
+  "description": "Before an architectural decision, the agent looks up the relevant ADRs of the repository over MCP (adrmap mcp) and follows them.",
+  "author": {
+    "name": "adrmap",
+    "url": "https://github.com/adrmap"
+  },
+  "homepage": "https://github.com/adrmap/adrmap/blob/main/docs/ai-agents.md",
+  "repository": "https://github.com/adrmap/adrmap",
+  "license": "Apache-2.0",
+  "keywords": ["adr", "architecture", "decision-records", "mcp"]
+}

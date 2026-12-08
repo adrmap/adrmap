@@ -1,0 +1,8 @@
+# The workshop project of the AI-agent demo (README.md): a small orders service with a few ADRs and
+# no CLAUDE.md. Separate from the Quaybridge demo in demo/, which lists its own ADR directories.
+
+[project]
+name = "Orders service"
+
+[adr]
+dirs = ["docs/adr"]
