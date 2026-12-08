@@ -20,13 +20,14 @@ agent (Claude Code, Codex, GitHub Copilot, Cursor, ...) can start and ask.
 |---|---|---|
 | `list_adrs` | `limit` (optional, default 50) | `total`, `adrs` (newest first), `skipped` |
 | `get_adr` | `adr`: the ADR reference | the metadata of the ADR and its full Markdown `body` |
+| `get_history` | `adr`: the ADR reference | its supersede history: `current`, `nodes` (oldest first), `edges`, `warning` |
 
 Every ADR comes with `id`, `title`, `status`, `date` (YYYY-MM-DD), `tags`, `deciders`, `package`
 (`null` outside a [monorepo](monorepo.md) package), `path` (relative to the project root),
 `supersedes` and `superseded_by` (ids of other ADRs). In a monorepo the ADRs of every package are
 listed, and their `id` is `package/id`.
 
-`get_adr` takes the same references as `adrmap status`: the full id (`20261201-use-postgres`), the
+`get_adr` and `get_history` take the same references as `adrmap status`: the full id (`20261201-use-postgres`), the
 slug (`use-postgres`), a unique part of the id (`postgres`) or `package/id`. An unknown or ambiguous
 reference is a tool error with the same message as on the command line (`ADR not found: oracle`, or
 `ambiguous ADR reference ..., candidates: ...`).
@@ -36,6 +37,58 @@ the reason, so the agent can tell you about them. `adrmap check` shows the same 
 
 The results are structured JSON (`structuredContent`, with an output schema in `tools/list`) plus a
 one-line text, such as `24 ADRs (1 skipped)`, for clients that read only the text.
+
+## The supersede history
+
+When the agent finds an old decision, it has to know what replaced it, or it cites a decision that
+is no longer valid. `get_history` gives every ADR linked to the one asked for through `supersedes`,
+in both directions and transitively: what it replaced, what replaced it, what replaced that, and so
+on.
+
+- `nodes`: the ADRs, oldest first, with the same fields as `list_adrs`, plus `queried` (the ADR asked
+  for) and `current` (no other ADR supersedes it). An ADR without supersede links is a history of
+  one node, not an error.
+- `edges`: the supersede links, `from` supersedes `to`. An ADR may replace several older ones, and
+  several newer ones may replace parts of one, so the history is a graph, not always a line.
+- `current`: the ids of the decisions in force, the ADRs at the end of the history that nothing
+  supersedes (more than one when the history branches).
+- `warning`: set when the data is inconsistent: when the `supersedes` links form a cycle (A
+  supersedes B, B supersedes A), the answer is still complete and the warning names the ADRs of the
+  cycle. `adrmap check` points at the files to fix.
+
+In a [monorepo](monorepo.md) the history crosses packages: a package ADR superseded by a
+project-wide one, or the other way round, shows up with its `package/id`. The links are the same as
+the *Supersedes* and *Superseded by* links on the [website](website.md).
+
+For `{"adr": "use-postgres"}` in a project where Postgres replaced MySQL and was replaced by
+CockroachDB:
+
+```json
+{
+  "adr": "20260601-use-postgres",
+  "current": ["20260901-use-cockroachdb"],
+  "nodes": [
+    {"id": "20260101-use-mysql", "title": "Use MySQL", "status": "superseded",
+     "date": "2026-01-01", "package": null, "supersedes": [],
+     "superseded_by": ["20260601-use-postgres"], "queried": false, "current": false, "...": "..."},
+    {"id": "20260601-use-postgres", "title": "Use Postgres", "status": "superseded",
+     "date": "2026-06-01", "package": null, "supersedes": ["20260101-use-mysql"],
+     "superseded_by": ["20260901-use-cockroachdb"], "queried": true, "current": false, "...": "..."},
+    {"id": "20260901-use-cockroachdb", "title": "Use CockroachDB", "status": "accepted",
+     "date": "2026-09-01", "package": null, "supersedes": ["20260601-use-postgres"],
+     "superseded_by": [], "queried": false, "current": true, "...": "..."}
+  ],
+  "edges": [
+    {"from": "20260601-use-postgres", "to": "20260101-use-mysql"},
+    {"from": "20260901-use-cockroachdb", "to": "20260601-use-postgres"}
+  ],
+  "warning": null,
+  "skipped": []
+}
+```
+
+(`"...": "..."` stands for `tags`, `deciders` and `path`.) The text content is
+`20260601-use-postgres: 3 ADRs in its supersede history, in force: 20260901-use-cockroachdb`.
 
 ## Where it looks for the project
 
