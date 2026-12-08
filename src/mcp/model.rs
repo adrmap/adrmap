@@ -6,7 +6,7 @@ use std::path::Path;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::adr::Adr;
+use crate::adr::{Adr, AdrKey};
 use crate::repo::{relative, Project};
 use crate::validate::{display_path, Diagnostic};
 
@@ -76,6 +76,80 @@ pub struct AdrList {
     pub adrs: Vec<AdrSummary>,
     /// The invalid ADR files, left out of `adrs`.
     pub skipped: Vec<Skipped>,
+}
+
+/// One ADR of a supersede history.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct HistoryNode {
+    #[serde(flatten)]
+    pub summary: AdrSummary,
+    /// This is the ADR asked for.
+    pub queried: bool,
+    /// No other ADR supersedes this one: it is in force (unless its status says otherwise).
+    pub current: bool,
+}
+
+/// A supersede link: `from` supersedes `to`.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct SupersedeEdge {
+    /// The id of the newer ADR.
+    pub from: String,
+    /// The id of the ADR it replaces.
+    pub to: String,
+}
+
+/// The result of `get_history`.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct AdrHistory {
+    /// The id of the ADR asked for.
+    pub adr: String,
+    /// The ids of the ADRs in force: those of `nodes` no other ADR supersedes.
+    pub current: Vec<String>,
+    /// Every ADR linked to the one asked for through `supersedes`, in both directions and
+    /// transitively, in time order: oldest first. One node when it has no supersede links.
+    pub nodes: Vec<HistoryNode>,
+    /// The supersede links between `nodes`.
+    pub edges: Vec<SupersedeEdge>,
+    /// Set when the data is inconsistent, e.g. the `supersedes` links form a cycle.
+    pub warning: Option<String>,
+    /// The invalid ADR files, left out of the history.
+    pub skipped: Vec<Skipped>,
+}
+
+impl AdrHistory {
+    pub fn new(project: &Project, root: &Path, adr: &Adr, skipped: Vec<Skipped>) -> AdrHistory {
+        let history = project.history(adr);
+        let ids = |keys: &[AdrKey]| keys.iter().map(ToString::to_string).collect::<Vec<_>>();
+        AdrHistory {
+            adr: adr.key().to_string(),
+            current: ids(&history.current),
+            nodes: history
+                .adrs
+                .iter()
+                .map(|a| HistoryNode {
+                    summary: AdrSummary::new(project, root, a),
+                    queried: a.key() == adr.key(),
+                    current: history.current.contains(&a.key()),
+                })
+                .collect(),
+            edges: history
+                .edges
+                .iter()
+                .map(|(from, to)| SupersedeEdge {
+                    from: from.to_string(),
+                    to: to.to_string(),
+                })
+                .collect(),
+            warning: match history.cycle.as_slice() {
+                [] => None,
+                cycle => Some(format!(
+                    "the supersedes links form a cycle among {}; fix their `supersedes` (adrmap check)",
+                    ids(cycle).join(", ")
+                )),
+            },
+            skipped,
+        }
+    }
 }
 
 impl AdrSummary {

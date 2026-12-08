@@ -168,7 +168,7 @@ fn ids(list: &Value) -> Vec<&str> {
 }
 
 #[test]
-fn lists_exactly_two_described_tools() {
+fn lists_exactly_three_described_tools() {
     let tmp = project();
     let mut server = Server::start(tmp.path(), &[]);
     let tools = server.request("tools/list", json!({}));
@@ -185,7 +185,7 @@ fn lists_exactly_two_described_tools() {
         assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
     }
     names.sort();
-    assert_eq!(names, ["get_adr", "list_adrs"]);
+    assert_eq!(names, ["get_adr", "get_history", "list_adrs"]);
     let get_adr = &tools["tools"]
         .as_array()
         .unwrap()
@@ -396,5 +396,191 @@ fn lists_every_package_of_the_demo() {
     let id = packaged["id"].as_str().unwrap();
     assert!(id.starts_with("ledger/"), "{id}");
     assert_eq!(server.ok("get_adr", json!({"adr": id}))["id"], id);
+    server.stop();
+}
+
+#[test]
+fn get_history_gives_the_whole_chain_from_its_middle() {
+    let tmp = project();
+    let dir = tmp.path().join("docs/adr");
+    // Postgres is superseded too: mysql <- postgres <- cockroach.
+    fs::write(
+        dir.join("20260601-use-postgres.md"),
+        adr(
+            "Use Postgres",
+            "superseded",
+            "2026-06-01",
+            "supersedes: [20260101-use-mysql]\n",
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("20260901-use-cockroachdb.md"),
+        adr(
+            "Use CockroachDB",
+            "accepted",
+            "2026-09-01",
+            "supersedes: [20260601-use-postgres]\n",
+        ),
+    )
+    .unwrap();
+    let mut server = Server::start(tmp.path(), &[]);
+    let result = server.call("get_history", json!({"adr": "postgres"}));
+    assert_eq!(
+        result["content"][0]["text"],
+        "20260601-use-postgres: 3 ADRs in its supersede history, in force: 20260901-use-cockroachdb"
+    );
+    let history = &result["structuredContent"];
+    assert_eq!(history["adr"], "20260601-use-postgres");
+    assert_eq!(history["current"], json!(["20260901-use-cockroachdb"]));
+    assert_eq!(history["warning"], Value::Null);
+    let nodes = history["nodes"].as_array().unwrap();
+    let field = |name: &str| -> Vec<Value> { nodes.iter().map(|n| n[name].clone()).collect() };
+    assert_eq!(
+        field("id"),
+        [
+            "20260101-use-mysql",
+            "20260601-use-postgres",
+            "20260901-use-cockroachdb"
+        ]
+    );
+    assert_eq!(field("status"), ["superseded", "superseded", "accepted"]);
+    assert_eq!(field("queried"), [false, true, false]);
+    assert_eq!(field("current"), [false, false, true]);
+    assert_eq!(nodes[1]["supersedes"], json!(["20260101-use-mysql"]));
+    assert_eq!(
+        nodes[1]["superseded_by"],
+        json!(["20260901-use-cockroachdb"])
+    );
+    assert_eq!(nodes[1]["date"], "2026-06-01");
+    assert_eq!(nodes[1]["package"], Value::Null);
+    assert_eq!(
+        history["edges"],
+        json!([
+            {"from": "20260601-use-postgres", "to": "20260101-use-mysql"},
+            {"from": "20260901-use-cockroachdb", "to": "20260601-use-postgres"},
+        ])
+    );
+
+    // No links: the ADR alone, not an error.
+    let alone = server.call("get_history", json!({"adr": "rest"}));
+    assert_eq!(
+        alone["content"][0]["text"],
+        "20260301-use-rest: no supersede links"
+    );
+    let alone = &alone["structuredContent"];
+    assert_eq!(alone["nodes"].as_array().unwrap().len(), 1);
+    assert_eq!(alone["nodes"][0]["queried"], true);
+    assert_eq!(alone["current"], json!(["20260301-use-rest"]));
+    assert_eq!(alone["edges"], json!([]));
+
+    // The same errors as get_adr.
+    assert_eq!(
+        server.error("get_history", json!({"adr": "oracle"})),
+        server.error("get_adr", json!({"adr": "oracle"}))
+    );
+    assert!(server
+        .error("get_history", json!({"adr": "use"}))
+        .starts_with("ambiguous ADR reference `use`, candidates: "));
+    server.stop();
+}
+
+#[test]
+fn get_history_warns_about_a_cycle() {
+    let tmp = project();
+    // MySQL and Postgres supersede each other.
+    fs::write(
+        tmp.path().join("docs/adr/20260101-use-mysql.md"),
+        adr(
+            "Use MySQL",
+            "superseded",
+            "2026-01-01",
+            "supersedes: [20260601-use-postgres]\n",
+        ),
+    )
+    .unwrap();
+    let mut server = Server::start(tmp.path(), &[]);
+    let history = server.ok("get_history", json!({"adr": "mysql"}));
+    assert_eq!(history["nodes"].as_array().unwrap().len(), 2);
+    assert_eq!(history["current"], json!([]));
+    let warning = history["warning"].as_str().unwrap();
+    assert!(
+        warning.contains("cycle among 20260101-use-mysql, 20260601-use-postgres"),
+        "{warning}"
+    );
+    server.stop();
+}
+
+/// The ids the `<dt>{label}</dt>` links of an ADR page of the site point to.
+fn page_links(out: &Path, id: &str, label: &str) -> Vec<String> {
+    let page = out.join("adr").join(id).join("index.html");
+    let html = fs::read_to_string(&page).unwrap();
+    let Some((_, rest)) = html.split_once(&format!("<dt>{label}</dt>")) else {
+        return Vec::new();
+    };
+    let dd = &rest[..rest.find("</dd>").unwrap()];
+    let adr_root = out.join("adr").canonicalize().unwrap();
+    let mut ids: Vec<String> = dd
+        .split("href=\"")
+        .skip(1)
+        .map(|s| {
+            let href = &s[..s.find('"').unwrap()];
+            let target = page.parent().unwrap().join(href).canonicalize().unwrap();
+            let rel = target.parent().unwrap().strip_prefix(&adr_root).unwrap();
+            rel.to_str().unwrap().replace('\\', "/")
+        })
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn get_history_matches_the_supersede_links_of_the_demo_site() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo");
+    let out = TempDir::new().unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_adrmap"))
+        .args(["build", "--out"])
+        .arg(out.path())
+        .current_dir(&demo)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
+
+    let mut server = Server::start(&demo, &[]);
+    // A package ADR superseded by a project-wide one.
+    let history = server.ok(
+        "get_history",
+        json!({"adr": "payments/20251006-publish-events-with-a-polling-outbox"}),
+    );
+    let nodes = history["nodes"].as_array().unwrap();
+    assert!(nodes.len() >= 2, "{history}");
+    assert!(history["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["to"] == "payments/20251006-publish-events-with-a-polling-outbox"));
+    for node in nodes {
+        let id = node["id"].as_str().unwrap();
+        let sorted = |v: &Value| {
+            let mut ids: Vec<String> = v
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap().to_string())
+                .collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(
+            sorted(&node["supersedes"]),
+            page_links(out.path(), id, "Supersedes"),
+            "{id}"
+        );
+        assert_eq!(
+            sorted(&node["superseded_by"]),
+            page_links(out.path(), id, "Superseded by"),
+            "{id}"
+        );
+    }
     server.stop();
 }
