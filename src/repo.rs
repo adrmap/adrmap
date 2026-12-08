@@ -1,6 +1,6 @@
 //! Loading a project: the config and every ADR in its ADR directories.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -217,6 +217,95 @@ impl Project {
     pub fn packages(&self) -> Vec<&str> {
         package_names(&self.dirs)
     }
+
+    /// The supersede history of `adr`: every ADR linked to it through `supersedes`, in both
+    /// directions and transitively. A `supersedes` entry naming an unknown ADR is no link.
+    pub fn history(&self, adr: &Adr) -> History<'_> {
+        let by_key: HashMap<AdrKey, &Adr> = self.adrs.iter().map(|a| (a.key(), a)).collect();
+        // The ADRs `adr` supersedes, known ones only, each once.
+        let older = |adr: &Adr| {
+            let mut keys = adr.supersedes_keys(|k| by_key.contains_key(k));
+            keys.retain(|k| by_key.contains_key(k));
+            let mut seen = HashSet::new();
+            keys.retain(|k| seen.insert(k.clone()));
+            keys
+        };
+
+        // Breadth-first over both directions; `seen` also stops a cycle.
+        let mut seen = HashSet::from([adr.key()]);
+        let mut queue = VecDeque::from([adr.key()]);
+        while let Some(key) = queue.pop_front() {
+            let newer = self.superseded_by.get(&key).into_iter().flatten().cloned();
+            for next in older(by_key[&key]).into_iter().chain(newer) {
+                if seen.insert(next.clone()) {
+                    queue.push_back(next);
+                }
+            }
+        }
+
+        let adrs: Vec<&Adr> = self
+            .adrs
+            .iter()
+            .rev()
+            .filter(|a| seen.contains(&a.key()))
+            .collect();
+        let edges: Vec<(AdrKey, AdrKey)> = adrs
+            .iter()
+            .flat_map(|a| older(a).into_iter().map(|old| (a.key(), old)))
+            .collect();
+        let current = adrs
+            .iter()
+            .map(|a| a.key())
+            .filter(|k| !edges.iter().any(|(_, old)| old == k))
+            .collect();
+
+        // Peel off the ADRs that nothing in the rest supersedes, or that supersede nothing in the
+        // rest: what is left lies on a cycle.
+        let mut left = seen;
+        loop {
+            let on_cycle: HashSet<AdrKey> = left
+                .iter()
+                .filter(|&k| {
+                    edges
+                        .iter()
+                        .any(|(new, old)| old == k && left.contains(new))
+                        && edges
+                            .iter()
+                            .any(|(new, old)| new == k && left.contains(old))
+                })
+                .cloned()
+                .collect();
+            if on_cycle.len() == left.len() {
+                break;
+            }
+            left = on_cycle;
+        }
+        let cycle = adrs
+            .iter()
+            .map(|a| a.key())
+            .filter(|k| left.contains(k))
+            .collect();
+
+        History {
+            adrs,
+            edges,
+            current,
+            cycle,
+        }
+    }
+}
+
+/// The supersede history of one ADR ([`Project::history`]).
+#[derive(Debug)]
+pub struct History<'a> {
+    /// Oldest first.
+    pub adrs: Vec<&'a Adr>,
+    /// `(newer, older)`: `newer` supersedes `older`.
+    pub edges: Vec<(AdrKey, AdrKey)>,
+    /// The ADRs no other one supersedes: the decisions in force. Oldest first.
+    pub current: Vec<AdrKey>,
+    /// The ADRs on a supersede cycle (invalid data), oldest first; empty without one.
+    pub cycle: Vec<AdrKey>,
 }
 
 /// The package names of `dirs`, sorted, each once.
@@ -721,6 +810,142 @@ mod tests {
             [k("20260103-c"), k("20260102-b")]
         );
         assert!(!p.superseded_by.contains_key(&k("20260102-b")));
+    }
+
+    /// The history of `reference`: ADR keys oldest first, edges, current, cycle.
+    fn history(
+        p: &Project,
+        reference: &str,
+    ) -> (Vec<String>, Vec<String>, Vec<String>, Vec<String>) {
+        let h = p.history(p.resolve(reference).unwrap());
+        let keys = |keys: &[AdrKey]| keys.iter().map(ToString::to_string).collect();
+        (
+            h.adrs.iter().map(|a| a.key().to_string()).collect(),
+            h.edges
+                .iter()
+                .map(|(new, old)| format!("{new}>{old}"))
+                .collect(),
+            keys(&h.current),
+            keys(&h.cycle),
+        )
+    }
+
+    #[test]
+    fn history_of_a_chain_from_its_middle() {
+        // c supersedes b, b supersedes a; d is unrelated.
+        let p = project(&[
+            ("20260101-a", ""),
+            ("20260102-b", "20260101-a"),
+            ("20260103-c", "20260102-b"),
+            ("20260104-d", ""),
+        ]);
+        let (adrs, edges, current, cycle) = history(&p, "20260102-b");
+        assert_eq!(adrs, ["20260101-a", "20260102-b", "20260103-c"]);
+        assert_eq!(edges, ["20260102-b>20260101-a", "20260103-c>20260102-b"]);
+        assert_eq!(current, ["20260103-c"]);
+        assert!(cycle.is_empty());
+        // The same history from either end.
+        assert_eq!(history(&p, "20260101-a").0, adrs);
+        assert_eq!(history(&p, "20260103-c").0, adrs);
+    }
+
+    #[test]
+    fn history_without_links_is_the_adr_alone() {
+        let p = project(&[("20260101-a", ""), ("20260102-b", "")]);
+        let (adrs, edges, current, cycle) = history(&p, "20260101-a");
+        assert_eq!(adrs, ["20260101-a"]);
+        assert!(edges.is_empty());
+        assert_eq!(current, ["20260101-a"]);
+        assert!(cycle.is_empty());
+    }
+
+    #[test]
+    fn history_with_branches_has_every_node_and_edge() {
+        // d supersedes b and e; f also supersedes b; b supersedes a. Unknown targets are no links.
+        let p = project(&[
+            ("20260101-a", ""),
+            ("20260102-b", "20260101-a, 20990101-nincs"),
+            ("20260103-e", ""),
+            ("20260104-d", "20260102-b, 20260103-e, 20260102-b"),
+            ("20260105-f", "20260102-b"),
+        ]);
+        let (adrs, edges, current, cycle) = history(&p, "20260103-e");
+        assert_eq!(
+            adrs,
+            [
+                "20260101-a",
+                "20260102-b",
+                "20260103-e",
+                "20260104-d",
+                "20260105-f"
+            ]
+        );
+        assert_eq!(
+            edges,
+            [
+                "20260102-b>20260101-a",
+                "20260104-d>20260102-b",
+                "20260104-d>20260103-e",
+                "20260105-f>20260102-b",
+            ]
+        );
+        assert_eq!(current, ["20260104-d", "20260105-f"]);
+        assert!(cycle.is_empty());
+    }
+
+    #[test]
+    fn history_stops_at_a_cycle_and_names_it() {
+        // a and b supersede each other; c supersedes a, and a supersedes the old z.
+        let p = project(&[
+            ("20260100-z", ""),
+            ("20260101-a", "20260102-b, 20260100-z"),
+            ("20260102-b", "20260101-a"),
+            ("20260103-c", "20260101-a"),
+        ]);
+        let (adrs, edges, current, cycle) = history(&p, "20260102-b");
+        assert_eq!(
+            adrs,
+            ["20260100-z", "20260101-a", "20260102-b", "20260103-c"]
+        );
+        assert_eq!(edges.len(), 4, "{edges:?}");
+        assert_eq!(current, ["20260103-c"]);
+        assert_eq!(cycle, ["20260101-a", "20260102-b"]);
+
+        // An ADR that supersedes itself.
+        let p = project(&[("20260101-a", "20260101-a")]);
+        let (adrs, _, current, cycle) = history(&p, "20260101-a");
+        assert_eq!(adrs, ["20260101-a"]);
+        assert!(current.is_empty());
+        assert_eq!(cycle, ["20260101-a"]);
+    }
+
+    #[test]
+    fn history_across_packages() {
+        let (_tmp, p) = monorepo();
+        let (adrs, edges, current, cycle) = history(&p, "frontend/20261201-use-postgres");
+        assert_eq!(
+            adrs,
+            [
+                "backend/20261101-use-mysql",
+                "backend/20261201-use-postgres",
+                "frontend/20261201-use-postgres",
+            ]
+        );
+        assert_eq!(
+            edges,
+            [
+                "backend/20261201-use-postgres>backend/20261101-use-mysql",
+                "frontend/20261201-use-postgres>backend/20261101-use-mysql",
+            ]
+        );
+        assert_eq!(
+            current,
+            [
+                "backend/20261201-use-postgres",
+                "frontend/20261201-use-postgres"
+            ]
+        );
+        assert!(cycle.is_empty());
     }
 
     #[test]

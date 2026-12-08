@@ -20,7 +20,7 @@ use crate::query::search;
 use crate::repo::Project;
 use crate::site::search::index_docs;
 use model::{
-    package_warning, AdrDetail, AdrList, AdrSummary, GetAdrParams, ListAdrsParams,
+    package_warning, AdrDetail, AdrHistory, AdrList, AdrSummary, GetAdrParams, ListAdrsParams,
     SearchAdrsParams, SearchHit, SearchResults, Skipped, DEFAULT_LIMIT, DEFAULT_SEARCH_LIMIT,
 };
 
@@ -30,7 +30,7 @@ architectural decisions the team has made, with their status (accepted ones are 
 them before an architectural decision (a new dependency, data storage, a communication pattern, \
 an API style, infrastructure) and follow the accepted ones. search_adrs finds the relevant ones \
 (fuzzy, in titles and texts), list_adrs lists them by status, tag, decider, package or date, \
-get_adr reads one. Read-only.";
+get_adr reads one, get_history shows what superseded what. Read-only.";
 
 /// Where the project is: the `--root` given, or found from the working directory upwards.
 #[derive(Debug, Clone)]
@@ -262,6 +262,39 @@ id from list_adrs, the slug (`use-postgres`) or a unique part of the id.",
             let detail = AdrDetail::new(&loaded.project, &loaded.root, adr);
             let text = format!("{}: {} ({})", detail.summary.id, adr.title, adr.status);
             Reply::new(text, &detail)
+        })
+    }
+
+    #[tool(
+        description = "The supersede history of one of the team's architectural decisions (ADR): \
+what it replaced and what replaced it, in both directions and transitively, oldest first. \
+`current` lists the decisions in force (superseded by nothing): when an ADR is superseded or \
+deprecated, follow those instead. `nodes` are the ADRs (`queried` marks the one asked for), `edges` \
+the supersede links (`from` supersedes `to`). `adr` takes the same references as get_adr.",
+        output_schema = schema_for_output::<AdrHistory>(),
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_history(&self, Parameters(params): Parameters<GetAdrParams>) -> CallToolResult {
+        self.call(|loaded| {
+            let adr = loaded.project.resolve(&params.adr)?;
+            let history =
+                AdrHistory::new(&loaded.project, &loaded.root, adr, loaded.skipped.clone());
+            let text = match history.nodes.len() {
+                1 => format!("{}: no supersede links", history.adr),
+                n => format!(
+                    "{}: {n} ADRs in its supersede history, in force: {}{}",
+                    history.adr,
+                    match history.current.as_slice() {
+                        [] => "none".to_string(),
+                        current => current.join(", "),
+                    },
+                    match &history.warning {
+                        Some(warning) => format!(" (warning: {warning})"),
+                        None => String::new(),
+                    },
+                ),
+            };
+            Reply::new(text, &history)
         })
     }
 }
