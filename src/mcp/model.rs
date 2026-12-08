@@ -3,19 +3,80 @@
 
 use std::path::Path;
 
+use anyhow::{anyhow, Result};
+use chrono::NaiveDate;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::adr::{Adr, AdrKey};
+use crate::adr::{Adr, AdrKey, Status};
+use crate::query::Filters;
 use crate::repo::{relative, Project};
 use crate::validate::{display_path, Diagnostic};
 
 /// The `limit` of a list when the agent gives none.
 pub const DEFAULT_LIMIT: usize = 50;
+/// The `limit` of a search when the agent gives none.
+pub const DEFAULT_SEARCH_LIMIT: usize = 10;
+
+/// The metadata filters of `list_adrs` and `search_adrs`, as on the site: the values of one
+/// filter are alternatives (OR), different filters must all match (AND).
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct FilterParams {
+    /// Only ADRs with one of these statuses.
+    pub status: Option<Vec<Status>>,
+    /// Only ADRs with one of these tags.
+    pub tag: Option<Vec<String>>,
+    /// Only ADRs with one of these deciders.
+    pub decider: Option<Vec<String>>,
+    /// Only ADRs of one of these monorepo packages (project-wide ADRs belong to none).
+    pub package: Option<Vec<String>>,
+    /// Only ADRs decided on or after this date, YYYY-MM-DD.
+    pub from: Option<String>,
+    /// Only ADRs decided on or before this date, YYYY-MM-DD.
+    pub to: Option<String>,
+}
+
+impl FilterParams {
+    /// The filters, or an error naming an invalid date.
+    pub fn filters(&self) -> Result<Filters> {
+        let date = |name: &str, value: &Option<String>| -> Result<Option<NaiveDate>> {
+            value
+                .as_deref()
+                .map(|v| {
+                    NaiveDate::parse_from_str(v, "%Y-%m-%d").map_err(|_| {
+                        anyhow!("invalid `{name}` date `{v}`: expected YYYY-MM-DD, e.g. 2026-12-01")
+                    })
+                })
+                .transpose()
+        };
+        Ok(Filters {
+            package: self.package.clone().unwrap_or_default(),
+            status: self.status.clone().unwrap_or_default(),
+            tag: self.tag.clone().unwrap_or_default(),
+            decider: self.decider.clone().unwrap_or_default(),
+            from: date("from", &self.from)?,
+            to: date("to", &self.to)?,
+        })
+    }
+}
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ListAdrsParams {
+    #[serde(flatten)]
+    pub filters: FilterParams,
     /// The most ADRs to return, newest first (default 50).
+    #[schemars(range(min = 1))]
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SearchAdrsParams {
+    /// Words to look for in the titles and texts, e.g. `postgres` or `event payments`. Every
+    /// word must match; typos and word beginnings match too (`postgrs`, `postg`).
+    pub query: String,
+    #[serde(flatten)]
+    pub filters: FilterParams,
+    /// The most results to return, best first (default 10).
     #[schemars(range(min = 1))]
     pub limit: Option<usize>,
 }
@@ -70,12 +131,67 @@ pub struct Skipped {
 /// The result of `list_adrs`.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct AdrList {
-    /// How many valid ADRs the project has (`adrs` holds at most `limit` of them).
+    /// How many valid ADRs match the filters (`adrs` holds at most `limit` of them).
     pub total: usize,
     /// Newest first.
     pub adrs: Vec<AdrSummary>,
     /// The invalid ADR files, left out of `adrs`.
     pub skipped: Vec<Skipped>,
+    /// A problem with the filters, e.g. an unknown package.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+/// One result of `search_adrs`.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct SearchHit {
+    #[serde(flatten)]
+    pub summary: AdrSummary,
+    /// The relevance: higher is better. Title matches come first, whatever their score.
+    pub score: f64,
+    /// A short excerpt of the ADR text around the matched word (the title if only it matched).
+    pub snippet: String,
+}
+
+/// The result of `search_adrs`.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct SearchResults {
+    /// How many valid ADRs match the query and the filters (`results` holds at most `limit`).
+    pub total: usize,
+    /// Best first.
+    pub results: Vec<SearchHit>,
+    /// The invalid ADR files, not searched.
+    pub skipped: Vec<Skipped>,
+    /// A problem with the filters, e.g. an unknown package.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+/// The warning about the packages in `filters` the project does not have.
+pub fn package_warning(project: &Project, filters: &Filters) -> Option<String> {
+    let known = project.packages();
+    let unknown: Vec<&str> = filters
+        .package
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !known.contains(p))
+        .collect();
+    if unknown.is_empty() {
+        return None;
+    }
+    let unknown = unknown
+        .iter()
+        .map(|p| format!("`{p}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(if known.is_empty() {
+        format!("unknown package {unknown}: this project has no packages")
+    } else {
+        format!(
+            "unknown package {unknown}; the packages are: {}",
+            known.join(", ")
+        )
+    })
 }
 
 /// One ADR of a supersede history.
@@ -232,6 +348,7 @@ mod tests {
                 path: "docs/adr/x.md".into(),
                 message: "bad".into(),
             }],
+            warning: None,
         };
         assert_eq!(
             serde_json::to_value(&list).unwrap(),
@@ -252,6 +369,52 @@ mod tests {
                 "skipped": [{"path": "docs/adr/x.md", "message": "bad"}],
             })
         );
+    }
+
+    #[test]
+    fn a_warning_is_there_only_when_set() {
+        let mut list = AdrList {
+            total: 0,
+            adrs: vec![],
+            skipped: vec![],
+            warning: None,
+        };
+        assert!(serde_json::to_value(&list)
+            .unwrap()
+            .get("warning")
+            .is_none());
+        list.warning = Some("unknown package".into());
+        assert_eq!(
+            serde_json::to_value(&list).unwrap()["warning"],
+            "unknown package"
+        );
+    }
+
+    #[test]
+    fn filter_params_parse_dates_and_explain_bad_ones() {
+        let params: FilterParams = serde_json::from_value(json!({
+            "status": ["accepted", "proposed"],
+            "tag": ["db"],
+            "from": "2026-09-01",
+        }))
+        .unwrap();
+        let filters = params.filters().unwrap();
+        assert_eq!(filters.status, [Status::Accepted, Status::Proposed]);
+        assert_eq!(filters.tag, ["db"]);
+        assert_eq!(filters.from, Some("2026-09-01".parse().unwrap()));
+        assert_eq!(filters.to, None);
+
+        for bad in ["2026-13-01", "01/09/2026", "yesterday"] {
+            let params = FilterParams {
+                to: Some(bad.into()),
+                ..FilterParams::default()
+            };
+            assert_eq!(
+                params.filters().unwrap_err().to_string(),
+                format!("invalid `to` date `{bad}`: expected YYYY-MM-DD, e.g. 2026-12-01")
+            );
+        }
+        assert!(serde_json::from_value::<FilterParams>(json!({"status": ["foo"]})).is_err());
     }
 
     #[test]

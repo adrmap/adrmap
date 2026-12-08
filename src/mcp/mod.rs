@@ -16,18 +16,21 @@ use rmcp::{tool, tool_handler, tool_router, ServerHandler};
 use serde::Serialize;
 
 use crate::config::{find_root, CONFIG_FILE};
+use crate::query::search;
 use crate::repo::Project;
+use crate::site::search::index_docs;
 use model::{
-    AdrDetail, AdrHistory, AdrList, AdrSummary, GetAdrParams, ListAdrsParams, Skipped,
-    DEFAULT_LIMIT,
+    package_warning, AdrDetail, AdrHistory, AdrList, AdrSummary, GetAdrParams, ListAdrsParams,
+    SearchAdrsParams, SearchHit, SearchResults, Skipped, DEFAULT_LIMIT, DEFAULT_SEARCH_LIMIT,
 };
 
 /// Shown to the agent at `initialize`.
 const INSTRUCTIONS: &str = "The Architecture Decision Records (ADRs) of this repository: the \
 architectural decisions the team has made, with their status (accepted ones are binding). Check \
 them before an architectural decision (a new dependency, data storage, a communication pattern, \
-an API style, infrastructure) and follow the accepted ones. list_adrs lists them, get_adr reads \
-one, get_history shows what superseded what. Read-only.";
+an API style, infrastructure) and follow the accepted ones. search_adrs finds the relevant ones \
+(fuzzy, in titles and texts), list_adrs lists them by status, tag, decider, package or date, \
+get_adr reads one, get_history shows what superseded what. Read-only.";
 
 /// Where the project is: the `--root` given, or found from the working directory upwards.
 #[derive(Debug, Clone)]
@@ -121,7 +124,9 @@ impl AdrServer {
         description = "List the team's architectural decisions (ADRs) of this repository, newest \
 first: id, title, status, date, tags, deciders, package, path and the supersede links. Check them \
 before an architectural decision and follow the accepted ones; superseded ADRs are no longer valid. \
-`skipped` lists the ADR files left out because they are invalid.",
+Filters: `status`, `tag`, `decider`, `package` (lists: any of the values), `from`/`to` \
+(YYYY-MM-DD, inclusive); all given filters must match. `skipped` lists the ADR files left out \
+because they are invalid.",
         output_schema = schema_for_output::<AdrList>(),
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -132,31 +137,115 @@ before an architectural decision and follow the accepted ones; superseded ADRs a
                 project,
                 skipped,
             } = loaded;
+            let filters = params.filters.filters()?;
             let limit = params.limit.unwrap_or(DEFAULT_LIMIT);
+            let docs = index_docs(&project.adrs);
+            let matching: Vec<_> = project
+                .adrs
+                .iter()
+                .zip(&docs)
+                .filter(|(_, doc)| filters.matches(doc))
+                .map(|(adr, _)| adr)
+                .collect();
             let list = AdrList {
-                total: project.adrs.len(),
-                adrs: project
-                    .adrs
+                total: matching.len(),
+                adrs: matching
                     .iter()
                     .take(limit)
                     .map(|adr| AdrSummary::new(project, root, adr))
                     .collect(),
                 skipped: skipped.clone(),
+                warning: package_warning(project, &filters),
+            };
+            let what = match (filters.is_empty(), list.total) {
+                (true, n) => adrs(n),
+                (false, 0) => "No ADRs match the filters".to_string(),
+                (false, 1) => "1 ADR matches the filters".to_string(),
+                (false, n) => format!("{n} ADRs match the filters"),
+            };
+            let shown = if list.adrs.len() < list.total {
+                format!(", the newest {} shown", list.adrs.len())
+            } else {
+                String::new()
             };
             let text = format!(
-                "{} ADRs{}{}",
-                list.total,
-                if list.adrs.len() < list.total {
-                    format!(", the newest {} shown", list.adrs.len())
-                } else {
-                    String::new()
-                },
-                match list.skipped.len() {
-                    0 => String::new(),
-                    n => format!(" ({n} skipped)"),
-                },
+                "{what}{shown}{}",
+                notes(list.skipped.len(), list.warning.as_deref())
             );
             Reply::new(text, &list)
+        })
+    }
+
+    #[tool(
+        description = "Search the team's architectural decisions (ADRs) of this repository: \
+before an architectural decision (a new dependency, data storage, a communication pattern, an API \
+style, infrastructure), look for the ADRs about it and follow the accepted ones. Fuzzy search in \
+titles and texts, like the ADR website: every word of `query` must match, typos and word \
+beginnings match too, title matches rank first. The same filters as list_adrs. Each result has \
+the ADR's metadata, a `score` and a `snippet`; read the whole ADR with get_adr.",
+        output_schema = schema_for_output::<SearchResults>(),
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn search_adrs(
+        &self,
+        Parameters(params): Parameters<SearchAdrsParams>,
+    ) -> CallToolResult {
+        self.call(|loaded| {
+            let Loaded {
+                root,
+                project,
+                skipped,
+            } = loaded;
+            let filters = params.filters.filters()?;
+            let limit = params.limit.unwrap_or(DEFAULT_SEARCH_LIMIT);
+            let docs = index_docs(&project.adrs);
+            // Search every ADR, then filter, as the site does: the filters do not change scores.
+            let hits: Vec<_> = search::search(&docs, &params.query)
+                .into_iter()
+                .filter(|hit| filters.matches(&docs[hit.doc]))
+                .collect();
+            let results = SearchResults {
+                total: hits.len(),
+                results: hits
+                    .iter()
+                    .take(limit)
+                    .map(|hit| {
+                        let doc = &docs[hit.doc];
+                        SearchHit {
+                            summary: AdrSummary::new(project, root, &project.adrs[hit.doc]),
+                            score: (hit.score * 1000.0).round() / 1000.0,
+                            snippet: if hit.text_terms.is_empty() {
+                                doc.title.clone()
+                            } else {
+                                search::snippet(&doc.text, &hit.text_terms)
+                            },
+                        }
+                    })
+                    .collect(),
+                skipped: skipped.clone(),
+                warning: package_warning(project, &filters),
+            };
+            let query = params.query.trim();
+            let what = match results.total {
+                0 => format!("No ADRs match \"{query}\""),
+                1 => format!("1 ADR matches \"{query}\""),
+                n => format!("{n} ADRs match \"{query}\""),
+            };
+            let filtered = if filters.is_empty() {
+                ""
+            } else {
+                " with these filters"
+            };
+            let shown = if results.results.len() < results.total {
+                format!(", the best {} shown", results.results.len())
+            } else {
+                String::new()
+            };
+            let text = format!(
+                "{what}{filtered}{shown}{}",
+                notes(results.skipped.len(), results.warning.as_deref())
+            );
+            Reply::new(text, &results)
         })
     }
 
@@ -208,6 +297,27 @@ the supersede links (`from` supersedes `to`). `adr` takes the same references as
             Reply::new(text, &history)
         })
     }
+}
+
+/// "1 ADR", "3 ADRs".
+fn adrs(n: usize) -> String {
+    if n == 1 {
+        "1 ADR".to_string()
+    } else {
+        format!("{n} ADRs")
+    }
+}
+
+/// The end of a tool's text: how many ADRs were skipped, and the warning.
+fn notes(skipped: usize, warning: Option<&str>) -> String {
+    let mut out = match skipped {
+        0 => String::new(),
+        n => format!(" ({n} skipped)"),
+    };
+    if let Some(warning) = warning {
+        out.push_str(&format!(". Warning: {warning}"));
+    }
+    out
 }
 
 // The router of the `#[tool_router]` block above: its `#[tool]` methods are the tools.

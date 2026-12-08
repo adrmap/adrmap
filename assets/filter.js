@@ -1,10 +1,13 @@
-// adrmap metadata filters: pure functions, no DOM. The site loads this file as a plain <script>
+// adrmap metadata filters and search ranking: pure functions, no DOM. The site loads this file as a plain <script>
 // (window.ADRMAP_FILTER), node --test loads it as a CommonJS module.
 //
 // A filter is { package: [], status: [], tag: [], decider: [], from: "", to: "" }. Values of one
 // kind are alternatives (OR), kinds combine with AND; `from` and `to` are ISO dates and both are
 // inclusive. In the URL it is the query string: ?status=accepted&status=proposed&tag=db&from=2026-11-01
 // `package` is the package of a monorepo (global ADRs have none, so they never match it).
+//
+// `adrmap mcp` filters and searches the same way in Rust (src/query.rs, src/query/search.rs);
+// tests/js/search-parity.test.js holds both to the same results.
 (function (root, factory) {
   var api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -22,6 +25,29 @@
   var DATES = ["from", "to"];
   // The order the status filter lists the statuses in: the lifecycle.
   var STATUSES = ["draft", "proposed", "accepted", "rejected", "deprecated", "superseded"];
+
+  // The site's search: MiniSearch over these fields with these options. Fuzzy (1-2 typos) and
+  // prefix matches, a title match weighs 3 times a text match, every word must match.
+  var SEARCH_FIELDS = ["title", "text"];
+  var SEARCH_OPTIONS = { fuzzy: 0.2, prefix: true, boost: { title: 3 }, combineWith: "AND" };
+
+  // MiniSearch results the way the site lists them: title matches first, then text-only matches,
+  // each by score. [{id, titleTerms (the matched words of the title, lowercase), score}]
+  function rankResults(results) {
+    return results
+      .map(function (result, i) {
+        var titleTerms = Object.keys(result.match).filter(function (term) {
+          return result.match[term].indexOf("title") !== -1;
+        });
+        return { id: result.id, titleTerms: titleTerms, score: result.score, order: i };
+      })
+      .sort(function (a, b) {
+        return (b.titleTerms.length > 0) - (a.titleTerms.length > 0) || a.order - b.order;
+      })
+      .map(function (hit) {
+        return { id: hit.id, titleTerms: hit.titleTerms, score: hit.score };
+      });
+  }
 
   function emptyFilters() {
     return { package: [], status: [], tag: [], decider: [], from: "", to: "" };
@@ -115,6 +141,9 @@
 
   return {
     LISTS: LISTS,
+    SEARCH_FIELDS: SEARCH_FIELDS,
+    SEARCH_OPTIONS: SEARCH_OPTIONS,
+    rankResults: rankResults,
     emptyFilters: emptyFilters,
     isEmpty: isEmpty,
     filterAdrs: filterAdrs,

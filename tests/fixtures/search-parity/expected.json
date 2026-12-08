@@ -1,0 +1,567 @@
+{
+  "searches": [
+    {
+      "query": "postgres",
+      "filters": {},
+      "total": 8,
+      "top": [
+        "20250616-build-the-core-as-a-modular-monolith",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "20250609-record-architecture-decisions"
+      ]
+    },
+    {
+      "query": "postgrs",
+      "filters": {},
+      "total": 2,
+      "top": [
+        "20250616-build-the-core-as-a-modular-monolith",
+        "20260511-stream-domain-events-with-change-data-capture"
+      ]
+    },
+    {
+      "query": "postg",
+      "filters": {},
+      "total": 14,
+      "top": [
+        "20250616-build-the-core-as-a-modular-monolith",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "payments/20250811-require-idempotency-keys-on-mutating-requests"
+      ]
+    },
+    {
+      "query": "Postgres DATABASE",
+      "filters": {},
+      "total": 8,
+      "top": [
+        "20250616-build-the-core-as-a-modular-monolith",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "20250609-record-architecture-decisions"
+      ]
+    },
+    {
+      "query": "database",
+      "filters": {},
+      "total": 17,
+      "top": [
+        "20261123-isolate-large-merchants-in-cells",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "ledger/20260216-extract-the-ledger-into-its-own-service"
+      ]
+    },
+    {
+      "query": "event payments",
+      "filters": {},
+      "total": 12,
+      "top": [
+        "20260202-adopt-kafka-as-the-event-backbone",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "payments/20260420-orchestrate-payment-capture-with-a-saga"
+      ]
+    },
+    {
+      "query": "kafka",
+      "filters": {},
+      "total": 8,
+      "top": [
+        "20260202-adopt-kafka-as-the-event-backbone",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "20250901-use-rabbitmq-for-asynchronous-messaging"
+      ]
+    },
+    {
+      "query": "kafak",
+      "filters": {},
+      "total": 0,
+      "top": []
+    },
+    {
+      "query": "rabitmq",
+      "filters": {},
+      "total": 4,
+      "top": [
+        "20250901-use-rabbitmq-for-asynchronous-messaging",
+        "20260202-adopt-kafka-as-the-event-backbone",
+        "payments/20251006-publish-events-with-a-polling-outbox"
+      ]
+    },
+    {
+      "query": "ledger service",
+      "filters": {},
+      "total": 10,
+      "top": [
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "payments/20260420-orchestrate-payment-capture-with-a-saga",
+        "20250616-build-the-core-as-a-modular-monolith"
+      ]
+    },
+    {
+      "query": "card vault",
+      "filters": {},
+      "total": 5,
+      "top": [
+        "20260330-build-an-in-house-card-vault",
+        "20250818-tokenize-card-data-with-an-external-vault",
+        "20261123-isolate-large-merchants-in-cells"
+      ]
+    },
+    {
+      "query": "graphql",
+      "filters": {},
+      "total": 5,
+      "top": [
+        "20250728-use-graphql-for-the-public-api",
+        "merchant-portal/20251208-add-a-graphql-bff-for-the-merchant-portal",
+        "20250721-expose-a-rest-api-described-with-openapi"
+      ]
+    },
+    {
+      "query": "idempotency",
+      "filters": {},
+      "total": 9,
+      "top": [
+        "payments/20250811-require-idempotency-keys-on-mutating-requests",
+        "20250721-expose-a-rest-api-described-with-openapi",
+        "20250728-use-graphql-for-the-public-api"
+      ]
+    },
+    {
+      "query": "opentelemetry",
+      "filters": {},
+      "total": 1,
+      "top": [
+        "20251110-instrument-services-with-opentelemetry"
+      ]
+    },
+    {
+      "query": "merchant portal",
+      "filters": {},
+      "total": 8,
+      "top": [
+        "merchant-portal/20251208-add-a-graphql-bff-for-the-merchant-portal",
+        "merchant-portal/20250908-build-the-merchant-portal-as-a-react-spa",
+        "merchant-portal/20261116-offer-passkeys-for-merchant-login"
+      ]
+    },
+    {
+      "query": "passkeys",
+      "filters": {},
+      "total": 4,
+      "top": [
+        "merchant-portal/20261116-offer-passkeys-for-merchant-login",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "20250616-build-the-core-as-a-modular-monolith"
+      ]
+    },
+    {
+      "query": "sftp",
+      "filters": {},
+      "total": 1,
+      "top": [
+        "payments/20251020-reconcile-with-the-first-acquirer-via-sftp-files"
+      ]
+    },
+    {
+      "query": "saga",
+      "filters": {},
+      "total": 3,
+      "top": [
+        "payments/20260420-orchestrate-payment-capture-with-a-saga",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "20250616-build-the-core-as-a-modular-monolith"
+      ]
+    },
+    {
+      "query": "outbox",
+      "filters": {},
+      "total": 6,
+      "top": [
+        "payments/20251006-publish-events-with-a-polling-outbox",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "20251110-instrument-services-with-opentelemetry"
+      ]
+    },
+    {
+      "query": "two regions",
+      "filters": {},
+      "total": 5,
+      "top": [
+        "20260622-run-active-passive-across-two-regions",
+        "20261123-isolate-large-merchants-in-cells",
+        "ledger/20261109-partition-ledger-entries-by-month"
+      ]
+    },
+    {
+      "query": "release train",
+      "filters": {},
+      "total": 2,
+      "top": [
+        "20250630-ship-the-monolith-on-a-weekly-release-train",
+        "20250616-build-the-core-as-a-modular-monolith"
+      ]
+    },
+    {
+      "query": "monolith",
+      "filters": {},
+      "total": 6,
+      "top": [
+        "20250616-build-the-core-as-a-modular-monolith",
+        "20250630-ship-the-monolith-on-a-weekly-release-train",
+        "ledger/20260216-extract-the-ledger-into-its-own-service"
+      ]
+    },
+    {
+      "query": "api",
+      "filters": {},
+      "total": 14,
+      "top": [
+        "20250728-use-graphql-for-the-public-api",
+        "20250721-expose-a-rest-api-described-with-openapi",
+        "merchant-portal/20250908-build-the-merchant-portal-as-a-react-spa"
+      ]
+    },
+    {
+      "query": "replication slots",
+      "filters": {},
+      "total": 2,
+      "top": [
+        "20260511-stream-domain-events-with-change-data-capture",
+        "20260622-run-active-passive-across-two-regions"
+      ]
+    },
+    {
+      "query": "Álvarez",
+      "filters": {},
+      "total": 0,
+      "top": []
+    },
+    {
+      "query": "zzzzqqq",
+      "filters": {},
+      "total": 0,
+      "top": []
+    },
+    {
+      "query": "database",
+      "filters": {
+        "status": [
+          "accepted"
+        ]
+      },
+      "total": 9,
+      "top": [
+        "20260511-stream-domain-events-with-change-data-capture",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "20260622-run-active-passive-across-two-regions"
+      ]
+    },
+    {
+      "query": "database",
+      "filters": {
+        "status": [
+          "accepted",
+          "proposed"
+        ]
+      },
+      "total": 10,
+      "top": [
+        "20260511-stream-domain-events-with-change-data-capture",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "20260622-run-active-passive-across-two-regions"
+      ]
+    },
+    {
+      "query": "database",
+      "filters": {
+        "status": [
+          "accepted"
+        ],
+        "tag": [
+          "database"
+        ]
+      },
+      "total": 3,
+      "top": [
+        "20260511-stream-domain-events-with-change-data-capture",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "ledger/20250707-keep-a-double-entry-ledger-with-immutable-entries"
+      ]
+    },
+    {
+      "query": "postgres",
+      "filters": {
+        "package": [
+          "ledger"
+        ]
+      },
+      "total": 2,
+      "top": [
+        "ledger/20261109-partition-ledger-entries-by-month",
+        "ledger/20260216-extract-the-ledger-into-its-own-service"
+      ]
+    },
+    {
+      "query": "events",
+      "filters": {
+        "from": "2026-01-01",
+        "to": "2026-06-30"
+      },
+      "total": 5,
+      "top": [
+        "20260511-stream-domain-events-with-change-data-capture",
+        "20260202-adopt-kafka-as-the-event-backbone",
+        "payments/20260420-orchestrate-payment-capture-with-a-saga"
+      ]
+    },
+    {
+      "query": "api",
+      "filters": {
+        "tag": [
+          "api"
+        ],
+        "decider": [
+          "Sofia Esposito"
+        ]
+      },
+      "total": 6,
+      "top": [
+        "20250728-use-graphql-for-the-public-api",
+        "20250721-expose-a-rest-api-described-with-openapi",
+        "merchant-portal/20250908-build-the-merchant-portal-as-a-react-spa"
+      ]
+    }
+  ],
+  "filters": [
+    {
+      "filters": {},
+      "ids": [
+        "20261123-isolate-large-merchants-in-cells",
+        "merchant-portal/20261116-offer-passkeys-for-merchant-login",
+        "ledger/20261109-partition-ledger-entries-by-month",
+        "merchant-portal/20260810-replace-the-bff-with-generated-openapi-clients",
+        "20260622-run-active-passive-across-two-regions",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "payments/20260420-orchestrate-payment-capture-with-a-saga",
+        "20260330-build-an-in-house-card-vault",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "20260202-adopt-kafka-as-the-event-backbone",
+        "merchant-portal/20251208-add-a-graphql-bff-for-the-merchant-portal",
+        "20251110-instrument-services-with-opentelemetry",
+        "payments/20251020-reconcile-with-the-first-acquirer-via-sftp-files",
+        "payments/20251006-publish-events-with-a-polling-outbox",
+        "merchant-portal/20250908-build-the-merchant-portal-as-a-react-spa",
+        "20250901-use-rabbitmq-for-asynchronous-messaging",
+        "20250818-tokenize-card-data-with-an-external-vault",
+        "payments/20250811-require-idempotency-keys-on-mutating-requests",
+        "20250728-use-graphql-for-the-public-api",
+        "20250721-expose-a-rest-api-described-with-openapi",
+        "ledger/20250707-keep-a-double-entry-ledger-with-immutable-entries",
+        "20250630-ship-the-monolith-on-a-weekly-release-train",
+        "20250616-build-the-core-as-a-modular-monolith",
+        "20250609-record-architecture-decisions"
+      ]
+    },
+    {
+      "filters": {
+        "status": [
+          "accepted"
+        ]
+      },
+      "ids": [
+        "merchant-portal/20260810-replace-the-bff-with-generated-openapi-clients",
+        "20260622-run-active-passive-across-two-regions",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "payments/20260420-orchestrate-payment-capture-with-a-saga",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "20260202-adopt-kafka-as-the-event-backbone",
+        "20251110-instrument-services-with-opentelemetry",
+        "merchant-portal/20250908-build-the-merchant-portal-as-a-react-spa",
+        "20250818-tokenize-card-data-with-an-external-vault",
+        "payments/20250811-require-idempotency-keys-on-mutating-requests",
+        "20250721-expose-a-rest-api-described-with-openapi",
+        "ledger/20250707-keep-a-double-entry-ledger-with-immutable-entries",
+        "20250609-record-architecture-decisions"
+      ]
+    },
+    {
+      "filters": {
+        "status": [
+          "accepted",
+          "proposed"
+        ]
+      },
+      "ids": [
+        "merchant-portal/20261116-offer-passkeys-for-merchant-login",
+        "ledger/20261109-partition-ledger-entries-by-month",
+        "merchant-portal/20260810-replace-the-bff-with-generated-openapi-clients",
+        "20260622-run-active-passive-across-two-regions",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "payments/20260420-orchestrate-payment-capture-with-a-saga",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "20260202-adopt-kafka-as-the-event-backbone",
+        "20251110-instrument-services-with-opentelemetry",
+        "merchant-portal/20250908-build-the-merchant-portal-as-a-react-spa",
+        "20250818-tokenize-card-data-with-an-external-vault",
+        "payments/20250811-require-idempotency-keys-on-mutating-requests",
+        "20250721-expose-a-rest-api-described-with-openapi",
+        "ledger/20250707-keep-a-double-entry-ledger-with-immutable-entries",
+        "20250609-record-architecture-decisions"
+      ]
+    },
+    {
+      "filters": {
+        "status": [
+          "accepted"
+        ],
+        "tag": [
+          "database"
+        ]
+      },
+      "ids": [
+        "20260511-stream-domain-events-with-change-data-capture",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "ledger/20250707-keep-a-double-entry-ledger-with-immutable-entries"
+      ]
+    },
+    {
+      "filters": {
+        "tag": [
+          "security",
+          "frontend"
+        ]
+      },
+      "ids": [
+        "merchant-portal/20261116-offer-passkeys-for-merchant-login",
+        "merchant-portal/20260810-replace-the-bff-with-generated-openapi-clients",
+        "20260330-build-an-in-house-card-vault",
+        "merchant-portal/20251208-add-a-graphql-bff-for-the-merchant-portal",
+        "merchant-portal/20250908-build-the-merchant-portal-as-a-react-spa",
+        "20250818-tokenize-card-data-with-an-external-vault",
+        "20250728-use-graphql-for-the-public-api"
+      ]
+    },
+    {
+      "filters": {
+        "decider": [
+          "Lukas Brandt"
+        ]
+      },
+      "ids": [
+        "20261123-isolate-large-merchants-in-cells",
+        "ledger/20261109-partition-ledger-entries-by-month",
+        "20260622-run-active-passive-across-two-regions",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "payments/20260420-orchestrate-payment-capture-with-a-saga",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "20260202-adopt-kafka-as-the-event-backbone",
+        "payments/20251020-reconcile-with-the-first-acquirer-via-sftp-files",
+        "payments/20251006-publish-events-with-a-polling-outbox",
+        "20250901-use-rabbitmq-for-asynchronous-messaging",
+        "payments/20250811-require-idempotency-keys-on-mutating-requests",
+        "ledger/20250707-keep-a-double-entry-ledger-with-immutable-entries",
+        "20250630-ship-the-monolith-on-a-weekly-release-train",
+        "20250616-build-the-core-as-a-modular-monolith",
+        "20250609-record-architecture-decisions"
+      ]
+    },
+    {
+      "filters": {
+        "decider": [
+          "Lukas Brandt"
+        ],
+        "status": [
+          "superseded"
+        ]
+      },
+      "ids": [
+        "payments/20251006-publish-events-with-a-polling-outbox",
+        "20250901-use-rabbitmq-for-asynchronous-messaging",
+        "20250616-build-the-core-as-a-modular-monolith"
+      ]
+    },
+    {
+      "filters": {
+        "package": [
+          "payments"
+        ]
+      },
+      "ids": [
+        "payments/20260420-orchestrate-payment-capture-with-a-saga",
+        "payments/20251020-reconcile-with-the-first-acquirer-via-sftp-files",
+        "payments/20251006-publish-events-with-a-polling-outbox",
+        "payments/20250811-require-idempotency-keys-on-mutating-requests"
+      ]
+    },
+    {
+      "filters": {
+        "package": [
+          "payments",
+          "ledger"
+        ],
+        "status": [
+          "accepted"
+        ]
+      },
+      "ids": [
+        "payments/20260420-orchestrate-payment-capture-with-a-saga",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "payments/20250811-require-idempotency-keys-on-mutating-requests",
+        "ledger/20250707-keep-a-double-entry-ledger-with-immutable-entries"
+      ]
+    },
+    {
+      "filters": {
+        "package": [
+          "nope"
+        ]
+      },
+      "ids": []
+    },
+    {
+      "filters": {
+        "from": "2026-02-02",
+        "to": "2026-06-22"
+      },
+      "ids": [
+        "20260622-run-active-passive-across-two-regions",
+        "20260511-stream-domain-events-with-change-data-capture",
+        "payments/20260420-orchestrate-payment-capture-with-a-saga",
+        "20260330-build-an-in-house-card-vault",
+        "ledger/20260216-extract-the-ledger-into-its-own-service",
+        "20260202-adopt-kafka-as-the-event-backbone"
+      ]
+    },
+    {
+      "filters": {
+        "tag": [
+          "security"
+        ],
+        "from": "2026-09-01"
+      },
+      "ids": [
+        "merchant-portal/20261116-offer-passkeys-for-merchant-login"
+      ]
+    },
+    {
+      "filters": {
+        "to": "2025-06-30"
+      },
+      "ids": [
+        "20250630-ship-the-monolith-on-a-weekly-release-train",
+        "20250616-build-the-core-as-a-modular-monolith",
+        "20250609-record-architecture-decisions"
+      ]
+    },
+    {
+      "filters": {
+        "status": [
+          "draft"
+        ],
+        "tag": [
+          "database"
+        ]
+      },
+      "ids": []
+    }
+  ]
+}

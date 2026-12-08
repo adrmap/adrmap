@@ -7,6 +7,7 @@ mod markdown;
 mod mcp;
 mod migrate;
 mod prompt;
+mod query;
 mod repo;
 mod site;
 mod slug;

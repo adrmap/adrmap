@@ -290,25 +290,8 @@
   }
 
 
-  // Fuzzy search (1-2 typos) and prefix search, a title match ranks above a body match.
-  var SEARCH_OPTIONS = { fuzzy: 0.2, prefix: true, boost: { title: 3 }, combineWith: "AND" };
   // MiniSearch's default tokenizer, kept to find the matched words in a title.
   var SEPARATOR = /([\n\r\p{Z}\p{P}]+)/u;
-
-  // Ranks the ADRs matching `query`: title matches first, then body matches, each by score.
-  function rank(engine, query) {
-    return engine
-      .search(query)
-      .map(function (result, i) {
-        var titleTerms = Object.keys(result.match).filter(function (term) {
-          return result.match[term].indexOf("title") !== -1;
-        });
-        return { id: result.id, titleTerms: titleTerms, order: i };
-      })
-      .sort(function (a, b) {
-        return (b.titleTerms.length > 0) - (a.titleTerms.length > 0) || a.order - b.order;
-      });
-  }
 
   // Fills `el` with `title`, the words in `terms` (lowercase) wrapped in <mark>.
   function highlight(el, title, terms) {
@@ -329,7 +312,8 @@
     var input = document.getElementById("search");
     var results = document.getElementById("search-results");
     var index = window.ADRMAP_INDEX;
-    if (!sidebar || !input || !results || !window.MiniSearch || !index) return;
+    var F = window.ADRMAP_FILTER;
+    if (!sidebar || !input || !results || !window.MiniSearch || !index || !F) return;
     var box = input.parentNode;
     var empty = box.querySelector(".search-empty");
     var titles = {};
@@ -350,10 +334,11 @@
         return;
       }
       if (!engine) {
-        engine = new window.MiniSearch({ fields: ["title", "text"], searchOptions: SEARCH_OPTIONS });
+        engine = new window.MiniSearch({ fields: F.SEARCH_FIELDS, searchOptions: F.SEARCH_OPTIONS });
         engine.addAll(index.adrs);
       }
-      var found = rank(engine, query).filter(function (hit) {
+      // Title matches first, then text matches, each by score (filter.js).
+      var found = F.rankResults(engine.search(query)).filter(function (hit) {
         return !allowed || allowed[hit.id];
       });
       found.forEach(function (hit) {
