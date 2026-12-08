@@ -85,9 +85,9 @@ The rules that keep the modules honest:
 - Bad, because every module shares one release. A risky change in payouts blocks a fix in payments.
   We will release on a fixed weekly schedule to keep this predictable (see
   [Ship the monolith on a weekly release train](./20250630-ship-the-monolith-on-a-weekly-release-train.md)).
-- Bad, because the modules share one connection pool and one database. A slow ledger query can starve
-  payment requests. We set per-module pool limits from the start (payments 40, ledger 20, payouts 10,
-  merchants 10 connections).
+- Bad, because the modules share one connection pool and one Postgres database. A slow ledger query
+  can starve payment requests. We set per-module pool limits from the start (payments 40, ledger 20,
+  payouts 10, merchants 10 connections).
 - Bad, because the "no cross-schema joins" rule is easy to break under deadline pressure, and every
   violation makes the eventual split harder.
 
@@ -128,8 +128,8 @@ The rules that keep the modules honest:
 ## More Information
 
 - Store of record: PostgreSQL 16, managed, with point-in-time recovery and a synchronous standby in a
-  second availability zone. We picked it over MySQL for transactional DDL, `CHECK` constraints and
-  row-level security, which the ledger design relies on
+  second availability zone. We picked Postgres over MySQL for transactional DDL, `CHECK` constraints
+  and row-level security, which the ledger design relies on
   (see [Keep a double-entry ledger with immutable entries](../../packages/ledger/docs/adr/20250707-keep-a-double-entry-ledger-with-immutable-entries.md)).
 - Architecture discussion notes: PLAT-14, PLAT-17.
 - **Superseded in February 2026** when we extracted the ledger, at 1.1 million payments a month and

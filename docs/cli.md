@@ -168,7 +168,8 @@ adrmap mcp --root ../repo  # another project
 
 `adrmap mcp` is a read-only [MCP](https://modelcontextprotocol.io) server on stdin/stdout: coding
 agents (Claude Code, Codex, Copilot, Cursor, ...) start it and ask it for the team's ADRs with the
-tools `list_adrs` and `get_adr`. It finds the project from the working directory upwards (the
+tools `search_adrs` (fuzzy search, like the website's), `list_adrs` (with the website's filters)
+and `get_adr`. It finds the project from the working directory upwards (the
 nearest `adrmap.toml`); `--root` sets it. It reads the ADRs from disk at every call, writes nothing
 and opens no network connection. stdout carries only MCP messages, logs go to stderr. It runs until
 the agent closes stdin.

@@ -168,7 +168,7 @@ fn ids(list: &Value) -> Vec<&str> {
 }
 
 #[test]
-fn lists_exactly_two_described_tools() {
+fn lists_exactly_three_described_tools() {
     let tmp = project();
     let mut server = Server::start(tmp.path(), &[]);
     let tools = server.request("tools/list", json!({}));
@@ -185,14 +185,41 @@ fn lists_exactly_two_described_tools() {
         assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
     }
     names.sort();
-    assert_eq!(names, ["get_adr", "list_adrs"]);
-    let get_adr = &tools["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["name"] == "get_adr")
-        .unwrap()["inputSchema"];
-    assert_eq!(get_adr["required"], json!(["adr"]));
+    assert_eq!(names, ["get_adr", "list_adrs", "search_adrs"]);
+    let schema = |name: &str| {
+        tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap()["inputSchema"]
+            .clone()
+    };
+    assert_eq!(schema("get_adr")["required"], json!(["adr"]));
+    let search = schema("search_adrs");
+    assert_eq!(search["required"], json!(["query"]));
+    for name in ["search_adrs", "list_adrs"] {
+        let properties = schema(name)["properties"].clone();
+        for filter in ["status", "tag", "decider", "package", "from", "to", "limit"] {
+            assert!(properties.get(filter).is_some(), "{name} {filter}");
+        }
+    }
+    // The six statuses, as an enum.
+    let status = search["properties"]["status"]["items"]["$ref"]
+        .as_str()
+        .unwrap();
+    let status = &search["$defs"][status.rsplit('/').next().unwrap()];
+    assert_eq!(
+        status["enum"],
+        json!([
+            "draft",
+            "proposed",
+            "accepted",
+            "rejected",
+            "deprecated",
+            "superseded"
+        ])
+    );
     server.stop();
 }
 
@@ -396,5 +423,220 @@ fn lists_every_package_of_the_demo() {
     let id = packaged["id"].as_str().unwrap();
     assert!(id.starts_with("ledger/"), "{id}");
     assert_eq!(server.ok("get_adr", json!({"adr": id}))["id"], id);
+    server.stop();
+}
+
+fn search_ids(results: &Value) -> Vec<&str> {
+    results["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn search_adrs_finds_typos_and_prefixes_title_matches_first() {
+    let tmp = project();
+    fs::write(
+        tmp.path().join("docs/adr/20260701-use-kafka.md"),
+        "---\ntitle: Use Kafka\nstatus: proposed\ndate: 2026-07-01\n---\n\
+         Events go to Kafka; the outbox lives in Postgres.\n",
+    )
+    .unwrap();
+    let mut server = Server::start(tmp.path(), &[]);
+    for query in ["postgres", "postgrs", "postg", "POSTGRES"] {
+        let results = server.ok("search_adrs", json!({"query": query}));
+        // The title match first, the text-only match behind it.
+        assert_eq!(
+            search_ids(&results),
+            ["20260601-use-postgres", "20260701-use-kafka"],
+            "{query}"
+        );
+        assert_eq!(results["total"], 2);
+    }
+    let results = server.ok("search_adrs", json!({"query": "postgres"}));
+    let first = &results["results"][0];
+    assert_eq!(first["title"], "Use Postgres");
+    assert_eq!(first["status"], "accepted");
+    assert_eq!(first["path"], "docs/adr/20260601-use-postgres.md");
+    assert!(first["score"].as_f64().unwrap() > results["results"][1]["score"].as_f64().unwrap());
+    let snippet = results["results"][1]["snippet"].as_str().unwrap();
+    assert_eq!(snippet, "Events go to Kafka; the outbox lives in Postgres.");
+
+    // Every word must match.
+    let both = server.ok("search_adrs", json!({"query": "kafka outbox"}));
+    assert_eq!(search_ids(&both), ["20260701-use-kafka"]);
+    assert!(search_ids(&server.ok("search_adrs", json!({"query": "kafka mysql"}))).is_empty());
+
+    let text = server.call("search_adrs", json!({"query": "postgres", "limit": 1}));
+    assert_eq!(
+        text["content"][0]["text"],
+        "2 ADRs match \"postgres\", the best 1 shown"
+    );
+    assert_eq!(
+        search_ids(&text["structuredContent"]),
+        ["20260601-use-postgres"]
+    );
+    server.stop();
+}
+
+#[test]
+fn search_adrs_without_a_match_is_an_empty_result() {
+    let tmp = project();
+    let mut server = Server::start(tmp.path(), &[]);
+    let result = server.call("search_adrs", json!({"query": "oracle"}));
+    assert_ne!(result["isError"], true, "{result}");
+    assert_eq!(result["structuredContent"]["results"], json!([]));
+    assert_eq!(result["structuredContent"]["total"], 0);
+    assert_eq!(result["content"][0]["text"], "No ADRs match \"oracle\"");
+    server.stop();
+}
+
+#[test]
+fn filters_work_alike_in_search_adrs_and_list_adrs() {
+    let tmp = project();
+    let mut server = Server::start(tmp.path(), &[]);
+    let list = |server: &mut Server, args: Value| {
+        ids(&server.ok("list_adrs", args))
+            .into_iter()
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    let search = |server: &mut Server, mut args: Value| {
+        args["query"] = json!("use");
+        let mut found: Vec<String> = search_ids(&server.ok("search_adrs", args))
+            .into_iter()
+            .map(String::from)
+            .collect();
+        found.sort_by(|a, b| b.cmp(a)); // newest first, like list_adrs
+        found
+    };
+    let cases = [
+        (
+            json!({"status": ["accepted"]}),
+            vec!["20260601-use-postgres", "20260301-use-rest"],
+        ),
+        (
+            json!({"status": ["accepted", "superseded"]}),
+            vec![
+                "20260601-use-postgres",
+                "20260301-use-rest",
+                "20260101-use-mysql",
+            ],
+        ),
+        (
+            json!({"status": ["accepted"], "tag": ["db"]}),
+            vec!["20260601-use-postgres"],
+        ),
+        (json!({"decider": ["Bob"]}), vec!["20260301-use-rest"]),
+        (
+            json!({"from": "2026-03-01", "to": "2026-06-01"}),
+            vec!["20260601-use-postgres", "20260301-use-rest"],
+        ),
+        (json!({"to": "2026-01-01"}), vec!["20260101-use-mysql"]),
+        (json!({"status": ["rejected"]}), vec![]),
+    ];
+    for (filters, expected) in cases {
+        assert_eq!(
+            list(&mut server, filters.clone()),
+            expected,
+            "list {filters}"
+        );
+        assert_eq!(
+            search(&mut server, filters.clone()),
+            expected,
+            "search {filters}"
+        );
+    }
+    let text = server.call("list_adrs", json!({"tag": ["db"]}));
+    assert_eq!(text["content"][0]["text"], "1 ADR matches the filters");
+    assert_eq!(text["structuredContent"]["total"], 1);
+    let text = server.call("list_adrs", json!({"tag": ["nope"]}));
+    assert_eq!(text["content"][0]["text"], "No ADRs match the filters");
+    assert_eq!(text["structuredContent"]["adrs"], json!([]));
+    server.stop();
+}
+
+#[test]
+fn an_invalid_date_is_a_tool_error() {
+    let tmp = project();
+    let mut server = Server::start(tmp.path(), &[]);
+    assert_eq!(
+        server.error("search_adrs", json!({"query": "use", "from": "2026-02-30"})),
+        "invalid `from` date `2026-02-30`: expected YYYY-MM-DD, e.g. 2026-12-01"
+    );
+    assert_eq!(
+        server.error("list_adrs", json!({"to": "June"})),
+        "invalid `to` date `June`: expected YYYY-MM-DD, e.g. 2026-12-01"
+    );
+    server.stop();
+}
+
+#[test]
+fn packages_of_the_demo_filter_and_an_unknown_one_warns() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo");
+    let mut server = Server::start(&demo, &[]);
+    let results = server.ok(
+        "search_adrs",
+        json!({"query": "events", "package": ["payments"]}),
+    );
+    let found = search_ids(&results);
+    assert!(!found.is_empty(), "{results}");
+    assert!(
+        found.iter().all(|id| id.starts_with("payments/")),
+        "{found:?}"
+    );
+    assert!(results.get("warning").is_none(), "{results}");
+    let list = server.ok("list_adrs", json!({"package": ["payments"], "limit": 1000}));
+    assert!(ids(&list).iter().all(|id| id.starts_with("payments/")));
+    assert_eq!(list["total"], 4);
+
+    for tool in ["search_adrs", "list_adrs"] {
+        let result = server.call(tool, json!({"query": "events", "package": ["paymnts"]}));
+        let value = &result["structuredContent"];
+        assert_eq!(value["total"], 0, "{result}");
+        assert_eq!(
+            value["warning"],
+            "unknown package `paymnts`; the packages are: ledger, merchant-portal, payments"
+        );
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("unknown package `paymnts`"), "{text}");
+    }
+    server.stop();
+}
+
+#[test]
+fn search_adrs_on_the_demo_finds_the_postgresql_adr() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo");
+    let mut server = Server::start(&demo, &[]);
+    for query in ["postgres", "postgrs", "postg"] {
+        let results = server.ok("search_adrs", json!({"query": query}));
+        let first = &results["results"][0];
+        assert!(
+            first["title"].as_str().unwrap().contains("PostgreSQL"),
+            "{query}: {results}"
+        );
+    }
+    let results = server.ok("search_adrs", json!({"query": "event payments"}));
+    assert!(results["total"].as_u64().unwrap() > 0);
+    for hit in results["results"].as_array().unwrap() {
+        let snippet = hit["snippet"].as_str().unwrap();
+        assert!(
+            !snippet.is_empty() && snippet.chars().count() <= 200,
+            "{snippet}"
+        );
+    }
+    let accepted = server.ok(
+        "search_adrs",
+        json!({"query": "database", "status": ["accepted"], "limit": 100}),
+    );
+    let statuses: Vec<&str> = accepted["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["status"].as_str().unwrap())
+        .collect();
+    assert!(!statuses.is_empty() && statuses.iter().all(|s| *s == "accepted"));
     server.stop();
 }

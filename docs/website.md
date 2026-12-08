@@ -64,7 +64,8 @@ opens the first result, <kbd>Esc</kbd> clears the search and brings the whole ti
 `build` writes the index to `search-index.js` (title, status, date, tags, deciders and the body as
 plain text of every ADR, and the values the filters offer); `preview` regenerates it on every change. The search engine is
 [MiniSearch](https://github.com/lucaong/minisearch) (MIT, see [THIRD_PARTY_LICENSES](../THIRD_PARTY_LICENSES)),
-embedded in the binary like every other asset.
+embedded in the binary like every other asset. `adrmap mcp` searches the same index the same way for
+coding agents ([AI agents](ai-agents.md#search_adrs)).
 
 ## Filters
 

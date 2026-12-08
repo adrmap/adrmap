@@ -18,7 +18,8 @@ agent (Claude Code, Codex, GitHub Copilot, Cursor, ...) can start and ask.
 
 | Tool | Input | Returns |
 |---|---|---|
-| `list_adrs` | `limit` (optional, default 50) | `total`, `adrs` (newest first), `skipped` |
+| `search_adrs` | `query` (required), the [filters](#filters), `limit` (default 10) | `total`, `results` (best first, each with `score` and `snippet`), `skipped`, `warning` |
+| `list_adrs` | the [filters](#filters), `limit` (default 50) | `total`, `adrs` (newest first), `skipped`, `warning` |
 | `get_adr` | `adr`: the ADR reference | the metadata of the ADR and its full Markdown `body` |
 
 Every ADR comes with `id`, `title`, `status`, `date` (YYYY-MM-DD), `tags`, `deciders`, `package`
@@ -36,6 +37,65 @@ the reason, so the agent can tell you about them. `adrmap check` shows the same 
 
 The results are structured JSON (`structuredContent`, with an output schema in `tools/list`) plus a
 one-line text, such as `24 ADRs (1 skipped)`, for clients that read only the text.
+
+### search_adrs
+
+`search_adrs` finds the ADRs about a topic, so the agent does not have to read all of them: "is there
+a decision about database access?" It searches the titles and the full texts the way the
+[website's search](website.md#search) does, with the same settings:
+
+- **Every word must match** (in the title or the text): `event payments` finds the ADRs that mention
+  both.
+- **Typos** are forgiven, about one per five letters: `postgrs` finds `Postgres`.
+- **Word beginnings** match: `postg` finds `PostgreSQL`.
+- Upper and lower case do not matter, punctuation separates words.
+- **Title matches come first**: an ADR that has the word only in its text is listed after the ones
+  that have it in their title. Within each group, the better match (exact before prefix before
+  typo, a rarer word, a shorter ADR) ranks higher.
+
+```json
+{"query": "postgrs"}
+{"query": "database", "status": ["accepted"]}
+{"query": "event payments", "package": ["payments"], "limit": 3}
+```
+
+Each result is an ADR as above, plus `score` (higher is better) and `snippet`: up to about 200
+characters of the ADR text around the first matched word (the title when only the title matched).
+`total` is the number of matching ADRs, `results` holds at most `limit` of them. No match is not an
+error: `results` is empty, and the text says `No ADRs match "oracle"`. Then read the relevant ADRs
+in full with `get_adr`.
+
+The ranking follows the website's (the same index, the same MiniSearch settings and scoring; a test
+holds the first results of both to the same ADRs on the demo project), but it is not guaranteed to
+be identical to the byte, e.g. for very close scores or words outside the Basic Multilingual Plane.
+There is no semantic search: adrmap does not know that "DB" means "database".
+
+### Filters
+
+`search_adrs` and `list_adrs` take the same filters as the [website](website.md#filters):
+
+| Filter | Example | Keeps the ADRs |
+|---|---|---|
+| `status` | `["accepted", "proposed"]` | with one of these statuses (`draft`, `proposed`, `accepted`, `rejected`, `deprecated`, `superseded`) |
+| `tag` | `["database"]` | with one of these tags |
+| `decider` | `["Alice"]` | with one of these deciders |
+| `package` | `["payments"]` | of one of these monorepo packages (a project-wide ADR has none) |
+| `from` | `"2026-09-01"` | decided on or after this date |
+| `to` | `"2026-12-31"` | decided on or before this date |
+
+The values of one filter are alternatives (`accepted` or `proposed`), different filters must all
+match (`accepted` and tagged `database`); both dates are included. Values are matched exactly, case
+included. For example:
+
+```json
+{"status": ["accepted"]}
+{"tag": ["security"], "from": "2026-09-01"}
+{"package": ["payments", "ledger"], "status": ["accepted"]}
+```
+
+A date that is not a valid YYYY-MM-DD is a tool error (`` invalid `from` date `2026-13-01`: expected
+YYYY-MM-DD, e.g. 2026-12-01 ``). An unknown package gives no ADRs and a `warning` that lists the
+packages there are (`` unknown package `paymnts`; the packages are: ledger, merchant-portal, payments ``).
 
 ## Where it looks for the project
 
@@ -61,7 +121,7 @@ This adds the server for you, in this project. With `--scope project` (before th
 `claude mcp add --scope project adrmap -- adrmap mcp`) it is written to `.mcp.json` in the
 repository, for the whole team; Claude Code asks each user to approve it once. Check it with
 `claude mcp list`, or `/mcp` inside Claude Code. Then ask, for example: *"List the accepted ADRs in
-this repo"*.
+this repo"* or *"Is there an ADR about how we use Postgres?"*.
 
 ### Codex
 

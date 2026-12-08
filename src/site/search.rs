@@ -6,32 +6,55 @@
 
 use std::collections::BTreeMap;
 
+use chrono::NaiveDate;
 use pulldown_cmark::{Event, Parser, TagEnd};
+use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::adr::Adr;
+use crate::adr::{Adr, Status};
 
-/// The search index: `{"adrs": [{id, package, title, status, date, tags, deciders, text}, ...],
-/// "facets": ...}`, `adrs` in the order of `adrs`. `id` is the key of the ADR (`backend/<id>` in
-/// a package, see [`crate::adr::AdrKey`]), `package` is `null` for a global ADR. `text` is the body as plain text, without Markdown. `facets` are
-/// the values the filters offer, see [`facets`].
+/// One ADR as the search and the filters see it: the entries of the site's search index, and the
+/// documents `adrmap mcp` searches and filters ([`crate::query`]). One struct for both, so they
+/// cannot drift apart.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct IndexDoc {
+    /// The key of the ADR: `backend/<id>` in a package, see [`crate::adr::AdrKey`].
+    pub id: String,
+    /// `None` (`null`) for a global ADR.
+    pub package: Option<String>,
+    pub title: String,
+    pub status: Status,
+    pub date: NaiveDate,
+    pub tags: Vec<String>,
+    pub deciders: Vec<String>,
+    /// The body as plain text, without Markdown.
+    pub text: String,
+}
+
+impl IndexDoc {
+    pub fn new(adr: &Adr) -> IndexDoc {
+        IndexDoc {
+            id: adr.key().to_string(),
+            package: adr.package.clone(),
+            title: adr.title.clone(),
+            status: adr.status,
+            date: adr.date,
+            tags: adr.tags.clone(),
+            deciders: adr.deciders.clone(),
+            text: plain_text(&adr.body),
+        }
+    }
+}
+
+/// The index documents of `adrs`, in their order.
+pub fn index_docs(adrs: &[Adr]) -> Vec<IndexDoc> {
+    adrs.iter().map(IndexDoc::new).collect()
+}
+
+/// The search index: `{"adrs": [IndexDoc, ...], "facets": ...}`, `adrs` in the order of `adrs`.
+/// `facets` are the values the filters offer, see [`facets`].
 pub fn build_index(adrs: &[Adr]) -> Value {
-    let entries: Vec<Value> = adrs
-        .iter()
-        .map(|adr| {
-            json!({
-                "id": adr.key().to_string(),
-                "package": adr.package,
-                "title": adr.title,
-                "status": adr.status,
-                "date": adr.date,
-                "tags": adr.tags,
-                "deciders": adr.deciders,
-                "text": plain_text(&adr.body),
-            })
-        })
-        .collect();
-    json!({ "adrs": entries, "facets": facets(adrs) })
+    json!({ "adrs": index_docs(adrs), "facets": facets(adrs) })
 }
 
 /// The number of ADRs per status, tag, decider and package: `{"status": {"accepted": 2},

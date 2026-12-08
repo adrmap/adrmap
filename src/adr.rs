@@ -12,7 +12,7 @@ use serde_yaml_ng::{Mapping, Value};
 use crate::validate::Diagnostic;
 
 /// The fixed lifecycle of an ADR.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Draft,
