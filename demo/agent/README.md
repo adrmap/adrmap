@@ -84,7 +84,9 @@ Reset the demo before each step that says so. `<today>` below is today's date, e
    a cache; compare Redis and an in-process cache."**
 
    *Show:* the agent loads the skill, searches the ADRs about caching (there are none), and compares
-   the two options. Pick one if it asks (*"Go with Redis"*). At the end it **offers** the ADR in one
+   the two options (there is no catalogue code in this demo, so it may ask where the reads happen).
+   Pick one if it asks (*"Go with Redis"*); it may also recommend one itself, often the in-process
+   cache for a single instance, and the ADR's title follows that choice. At the end it **offers** the ADR in one
    sentence, e.g. *"Shall I record this as a proposed ADR?"*, and has not written one: `git status`
    shows no new file in `docs/adr`.
 
