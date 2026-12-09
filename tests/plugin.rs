@@ -174,3 +174,121 @@ fn agent_demo_has_no_context_files_and_stays_out_of_the_site_demo() {
         .iter()
         .all(|a| !a["path"].as_str().unwrap().starts_with("agent/")));
 }
+
+fn skill_text() -> String {
+    fs::read_to_string(repo().join("plugins/adrmap/skills/adrmap/SKILL.md")).unwrap()
+}
+
+#[test]
+fn skill_writes_proposed_adrs_with_adrmap_new_and_never_decides() {
+    let skill = skill_text();
+    for needle in [
+        "adrmap new",
+        "--status proposed",
+        "--no-edit",
+        "adrmap check",
+        "Shall I record this as a proposed ADR?",
+        "adrmap status <id> accepted",
+        "adrmap supersede <old id> <new id>",
+    ] {
+        assert!(skill.contains(needle), "the skill should mention {needle}");
+    }
+    // The section that forbids deciding for the team.
+    let never = skill.split("### Never").nth(1).expect("a Never section");
+    for forbidden in ["`adrmap status`", "`adrmap supersede`", "--supersedes"] {
+        assert!(never.contains(forbidden), "{forbidden}");
+    }
+}
+
+/// The skill takes the npx version from `${CLAUDE_SKILL_DIR}/../../.mcp.json`: that path must be
+/// the plugin's `.mcp.json`, so the CLI it runs is the release of the MCP server.
+#[test]
+fn skill_points_at_the_plugin_mcp_json_for_the_npx_version() {
+    let rel = "${CLAUDE_SKILL_DIR}/../../.mcp.json";
+    assert!(skill_text().contains(rel));
+    let skill_dir = repo().join("plugins/adrmap/skills/adrmap");
+    let path = skill_dir.join(rel.trim_start_matches("${CLAUDE_SKILL_DIR}/"));
+    assert_eq!(
+        path.canonicalize().unwrap(),
+        repo()
+            .join("plugins/adrmap/.mcp.json")
+            .canonicalize()
+            .unwrap()
+    );
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+/// Runs the command of the skill's example in a copy of the agent demo and returns the printed
+/// path and the content of the new ADR.
+fn skill_new_in_demo(dir: &Path) -> (String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_adrmap"))
+        .args([
+            "new",
+            "Use Redis for the product catalogue cache",
+            "--status",
+            "proposed",
+            "--tags",
+            "cache",
+            "--no-edit",
+        ])
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let printed = String::from_utf8(out.stdout).unwrap().trim().to_string();
+    assert_eq!(printed.lines().count(), 1, "one line: {printed}");
+    assert!(
+        printed.starts_with("docs/adr/")
+            && printed.ends_with("-use-redis-for-the-product-catalogue-cache.md"),
+        "{printed}"
+    );
+    let content = fs::read_to_string(dir.join(&printed)).unwrap();
+    assert!(content.contains("status: proposed"), "{content}");
+    assert!(content.contains("tags: [cache]"), "{content}");
+    (printed, content)
+}
+
+#[test]
+fn the_skill_command_creates_a_proposed_adr_from_the_project_template() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let demo = tmp.path().join("agent");
+    copy_dir(&repo().join("demo/agent"), &demo);
+    let (_, madr) = skill_new_in_demo(&demo);
+    assert!(madr.contains("## Considered Options"), "{madr}");
+
+    // `template = "nygard"` in adrmap.toml: the skill fills Nygard sections.
+    let nygard = tmp.path().join("nygard");
+    copy_dir(&repo().join("demo/agent"), &nygard);
+    let config = fs::read_to_string(nygard.join("adrmap.toml")).unwrap();
+    fs::write(
+        nygard.join("adrmap.toml"),
+        config.replace("[adr]\n", "[adr]\ntemplate = \"nygard\"\n"),
+    )
+    .unwrap();
+    let (_, body) = skill_new_in_demo(&nygard);
+    for heading in ["## Context", "## Decision", "## Consequences"] {
+        assert!(body.contains(heading), "{heading}: {body}");
+    }
+    assert!(!body.contains("## Considered Options"), "{body}");
+
+    // The other ADRs are untouched, and the project still checks.
+    let check = Command::new(env!("CARGO_BIN_EXE_adrmap"))
+        .arg("check")
+        .current_dir(&demo)
+        .output()
+        .unwrap();
+    assert!(check.status.success(), "{check:?}");
+}
