@@ -59,7 +59,12 @@ Coding agents should follow the decisions your team already made. `adrmap mcp` i
 [MCP](https://modelcontextprotocol.io) server that gives any MCP-capable agent the ADRs of the
 repository. For Claude Code there is a plugin: before an architectural decision (a new dependency,
 how data is stored, an API style, ...) the agent looks up the relevant ADRs and follows them, without
-copying them into `CLAUDE.md`. Inside Claude Code:
+copying them into `CLAUDE.md`. Here it answers from the ADRs of [`demo/agent/`](demo/agent), then
+declines to add Prisma because an accepted ADR says "plain SQL, no ORM":
+
+![Claude Code with the adrmap plugin: it looks up the database ADRs over MCP, then names the conflicting ADR instead of adding Prisma](https://raw.githubusercontent.com/adrmap/adrmap/main/docs/images/agent-demo.gif)
+
+Inside Claude Code:
 
 ```text
 /plugin marketplace add adrmap/adrmap
