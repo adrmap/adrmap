@@ -50,6 +50,12 @@ scripts/build-demo-site.sh target/release/adrmap /tmp/adrmap-demo
 The screenshots in [docs/themes](docs/themes/README.md) are made from the same demo with
 `python3 scripts/theme-screenshots.py` (see the script for its requirements).
 
+The agent demo GIF (`docs/images/agent-demo.gif`, in the README and [AI agents](docs/ai-agents.md))
+is a real Claude Code session with the plugin in a temporary copy of `demo/agent/`. Re-record it
+with `scripts/agent-demo.sh` (vhs, ffmpeg, gifsicle, Pillow, Claude Code signed in); the tape,
+`scripts/agent-demo.tape`, says what the recording hides and why. The model's answers differ a
+little every time, so look at the GIF before you commit it.
+
 ## CI gates
 
 Besides fmt, clippy and the tests, CI fails when
