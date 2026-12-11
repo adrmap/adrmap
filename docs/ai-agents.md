@@ -9,9 +9,9 @@ agent (Claude Code, Codex, GitHub Copilot, Cursor, ...) can start and ask.
 
 *Claude Code with the [plugin](#claude-code-plugin) in [`demo/agent/`](../demo/agent): it loads the
 adrmap skill, asks the server (`search_adrs`, `get_adr`; Claude Code folds the calls into one
-line) and answers from the ADRs; asked to add
-Prisma, it names the accepted ADR `20260216-use-plain-sql-no-orm` and asks how to go on. A real
-session, recorded with `scripts/agent-demo.sh`.*
+line) and answers from the ADRs; asked to add Prisma, it names the accepted ADR
+`20260216-use-plain-sql-no-orm` and asks how to go on. A real session, recorded with
+`scripts/agent-demo.sh`.*
 
 - **Read-only.** It reads the ADRs and `adrmap.toml`; it never writes a file.
 - **No LLM, no network.** adrmap calls no model and opens no connection: it only answers the agent
