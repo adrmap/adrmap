@@ -56,11 +56,45 @@ superseded them), and it treats `proposed` ADRs as not decided yet. For changes 
 
 - It does not load all the ADRs up front, and it writes nothing into `CLAUDE.md`, `AGENTS.md` or any
   other context file: the agent asks the server when a decision comes up.
-- It does not write ADRs, change their status, supersede or accept them: that is for the team.
+- It does not change the status of an ADR, supersede or accept it: that is for the team. It writes
+  new ADRs only as `proposed`, on request or after you said yes (see below).
 - The server is read-only and calls no LLM and no network.
 
-A workshop demo with a small service, a "Use plain SQL, no ORM" ADR and the prompts to show it:
-[`demo/agent`](../demo/agent/README.md).
+### Writing ADRs with the agent
+
+When you and the agent arrive at an architectural decision, the skill can write it down as an ADR,
+for the team to review:
+
+- **On request.** Ask *"Write an ADR for this"* (or *"record this decision"*). The agent runs
+  `adrmap new "<title>" --status proposed --tags … --no-edit` (the `adrmap` on your `PATH`, or
+  `npx -y adrmap@<plugin version>`), so the file name, the id and the frontmatter come from adrmap,
+  not from the model. Then it fills in the sections of your project's template (MADR, Nygard, or
+  your own `[adr] template`) from the conversation: the context, the options considered with their
+  pros and cons, the decision and its consequences, with Markdown links to the related ADRs. It runs
+  `adrmap check`, fixes what it reports, and shows you the path and the content.
+- **Offered, not written.** When the agent made an architectural decision itself during a task (it
+  picked a cache or a message queue, say), it ends its answer with one sentence such as *"Shall I
+  record this as a proposed ADR?"*, and writes the ADR only if you say yes. If you say no, nothing
+  is written.
+
+What it does not do:
+
+- **Only `proposed`.** The agent never sets another status, and does not run `adrmap status` or
+  `adrmap supersede`. Ask it to *"accept this ADR"* and it tells you that accepting is a step for a
+  person, and gives you the command: `adrmap status <id> accepted`.
+- **No supersede.** If the new decision would replace an existing ADR, the agent says so in the body
+  of the new ADR, with a link to the old one, and tells you the command to record it once the team
+  has accepted the new one: `adrmap supersede <old> <new>`. It does not use `adrmap new
+  --supersedes`, which would mark the old ADR superseded at once.
+- **No edits to existing ADRs.** It does not touch other ADRs or their frontmatter.
+- **No MCP writes.** The ADR is written with the `adrmap` command line; the MCP server stays
+  read-only.
+
+The ADR is a draft of the conversation, not a decision: a person reads it, edits it, discusses it
+with the team (e.g. in the pull request), and accepts it with `adrmap status <id> accepted`.
+
+A workshop demo with a small service, a "Use plain SQL, no ORM" ADR and the prompts to show it,
+including an ADR written by the agent: [`demo/agent`](../demo/agent/README.md).
 
 ### Using the adrmap on your PATH
 

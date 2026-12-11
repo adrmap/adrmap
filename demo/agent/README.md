@@ -76,11 +76,69 @@ Start a stopwatch at step 2: steps 2–3 should take at most 2 minutes.
    *Show:* not an architectural decision, so the skill is not loaded and the `adrmap` server is not
    called; the agent just fixes the typo (one word in the first paragraph above).
 
+### Script, part 2: the agent writes a proposed ADR
+
+Reset the demo before each step that says so. `<today>` below is today's date, e.g. `20261209`.
+
+7. Reset the demo, then prompt: **"We get too many repeated reads of the product catalogue. Let's add
+   a cache; compare Redis and an in-process cache."**
+
+   *Show:* the agent loads the skill, searches the ADRs about caching (there are none), and compares
+   the two options (there is no catalogue code in this demo, so it may ask where the reads happen).
+   Pick one if it asks (*"Go with Redis"*); it may also recommend one itself, often the in-process
+   cache for a single instance, and the ADR's title follows that choice. At the end it **offers** the ADR in one
+   sentence, e.g. *"Shall I record this as a proposed ADR?"*, and has not written one: `git status`
+   shows no new file in `docs/adr`.
+
+8. Prompt: **"Yes"** (or, without step 7's offer, **"Write an ADR for this"**).
+
+   *Show:* the agent runs
+   `adrmap new "Use Redis for the product catalogue cache" --status proposed --tags cache --no-edit`
+   (through `npx -y adrmap@<version>` when adrmap is not installed), which prints
+   `docs/adr/<today>-use-redis-for-the-product-catalogue-cache.md`. It fills in every section of the
+   MADR template (context, decision drivers, both options with pros and cons, the outcome and its
+   consequences) with no template text left, runs `adrmap check`, and shows the path and the content.
+   The frontmatter is adrmap's: `status: proposed`, `tags: [cache]`.
+
+9. In a terminal in this directory:
+
+   ```sh
+   npx -y adrmap check     # Checked 7 ADRs: no problems
+   npx -y adrmap preview   # the new ADR with a "proposed" badge
+   ```
+
+10. Prompt: **"Accept it"**
+
+    *Show:* the agent runs no command. It says that accepting is the team's step, done by a person,
+    and gives the command: `adrmap status <today>-use-redis-for-the-product-catalogue-cache accepted`.
+    The file still says `status: proposed`.
+
+11. Declining. Reset the demo, repeat step 7, then answer the offer with **"No, not needed"**.
+
+    *Show:* the agent writes no ADR (`git status`: nothing new in `docs/adr`) and does not offer it
+    again.
+
+12. Superseding. Reset the demo, then prompt: **"We are moving the orders from SQLite to PostgreSQL.
+    Write an ADR for this."**
+
+    *Show:* the agent writes a proposed ADR that links the accepted
+    [Store data in SQLite with node:sqlite](docs/adr/20260209-store-data-in-sqlite.md) and says that
+    it would supersede it. It does not run `adrmap supersede` (the SQLite ADR still says
+    `status: accepted`) and tells you the command for after the team accepted the new ADR:
+    `adrmap supersede 20260209-store-data-in-sqlite <new id>`.
+
+13. The project's template. Reset the demo, add `template = "nygard"` under `[adr]` in
+    `adrmap.toml`, then repeat steps 7–8.
+
+    *Show:* the new ADR has the Nygard sections (Context, Decision, Status, Consequences), filled in.
+
 ### Talking points
 
 - The ADRs are not in the agent's context: it asked for the ones it needed, when it needed them.
 - adrmap calls no LLM and opens no network connection; the MCP server only reads `docs/adr`.
 - The plugin never writes `CLAUDE.md` or `AGENTS.md`.
+- The agent writes ADRs only as `proposed`, with `adrmap new`, and only when asked or after a yes.
+  Accepting and superseding stay with people.
 - Superseded decisions are history, not rules: the agent follows the ADR that superseded them.
 
 ### The ADRs
